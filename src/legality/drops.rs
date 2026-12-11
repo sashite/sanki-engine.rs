@@ -26,10 +26,38 @@
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
+use crate::domain::variant::{Variant, VariantAssignment};
+use crate::movement::kind::Kind;
 use core::fmt;
 
 /// Index of the first player's last rank (rank 8).
 const LAST_RANK: u8 = Square::RANK_COUNT - 1;
+
+/// Whether the held token `piece` is one its variant's table lists **in the
+/// hand** — one that has entries from the source `*`:
+///
+/// - a piece the pairing knows ([`Kind::of_piece`]) — not a letter outside
+///   the vocabulary, not a foreign token no table lists;
+/// - in its plain form — a hand holds plain tokens only: no state, no
+///   terminal marker;
+/// - of a variant that drops, and of a piece that variant drops. Under
+///   `sashite.sanki.kernel/1` that is ōgi alone, with its Fu, Rook, Bishop,
+///   Knight and Princess — the pieces its drop vocabulary names
+///   ([`ActorName::for_letter`](crate::domain::actor::ActorName::for_letter)).
+///
+/// Whose hand holds it, and whether that player drops at all, is the caller's
+/// concern.
+#[inline]
+#[must_use]
+pub fn is_droppable(piece: Piece, variants: VariantAssignment) -> bool {
+    let plain = !piece.is_enhanced() && !piece.is_diminished() && !piece.is_royal();
+    plain
+        && variants.variant_of_piece(piece) == Variant::Ogi
+        && matches!(
+            Kind::of_piece(piece, variants),
+            Some(Kind::FootSoldier | Kind::Rook | Kind::Bishop | Kind::Knight | Kind::Princess)
+        )
+}
 
 /// Checks the structural legality of dropping `piece` on `to` (empty square, and
 /// — for a Fu — last rank and nifu).
@@ -113,9 +141,10 @@ mod tests {
         clippy::indexing_slicing
     )]
 
-    use super::{drop_is_legal, DropError};
+    use super::{drop_is_legal, is_droppable, DropError};
     use crate::domain::piece::Piece;
     use crate::domain::square::Square;
+    use crate::domain::variant::{Variant, VariantAssignment};
     use sashite_epin::Identifier as Epin;
 
     fn sq(s: &str) -> Square {
@@ -203,5 +232,64 @@ mod tests {
     fn non_fu_piece_without_rank_restriction() {
         // A Knight may be dropped on the last rank.
         assert_eq!(drop_is_legal(piece("N"), sq("e8"), empty), Ok(()));
+    }
+
+    #[test]
+    fn a_held_token_is_droppable_exactly_where_its_document_lists_the_hand() {
+        // Every token a camp can spell — 26 letters, three states, with and
+        // without the terminal marker — is droppable if and only if the GGN
+        // document of its variant has entries from the source `*` under its
+        // QPI.
+        for variant in [Variant::Chess, Variant::Ogi, Variant::Xiongqi] {
+            let doc = crate::ggn::document(variant);
+            let pairing = VariantAssignment::mirror(variant);
+            for letter in ('A'..='Z').chain('a'..='z') {
+                for state in ["", "+", "-"] {
+                    for terminal in ["", "^"] {
+                        let token = format!("{state}{letter}{terminal}");
+                        let p = piece(&token);
+                        let listed = doc
+                            .get(&crate::ggn::qpi_in(p, pairing))
+                            .is_some_and(|sources| sources.contains_key("*"));
+                        assert_eq!(is_droppable(p, pairing), listed, "{variant:?} {token}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_droppable_pieces_are_those_the_drop_vocabulary_names() {
+        // A plain ōgi token is droppable exactly when a drop can name it.
+        let ogi = VariantAssignment::mirror(Variant::Ogi);
+        for letter in 'A'..='Z' {
+            assert_eq!(
+                is_droppable(piece(&letter.to_string()), ogi),
+                crate::domain::actor::ActorName::for_letter(Variant::Ogi, letter).is_some(),
+                "{letter}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_token_the_hand_does_not_list_is_not_droppable() {
+        let ogi = VariantAssignment::mirror(Variant::Ogi);
+        for token in ["F", "r", "B", "n", "I"] {
+            assert!(is_droppable(piece(token), ogi), "{token}");
+        }
+        // A promoted piece, a royal, a marked token, a letter of another
+        // vocabulary.
+        for token in ["T", "K^", "+F", "-f", "F^", "+R", "Q", "p", "S"] {
+            assert!(!is_droppable(piece(token), ogi), "{token}");
+        }
+        // Between two variants of one style the derivation marker is silent.
+        assert!(is_droppable(piece("F'"), ogi));
+        // Between two different variants it makes a piece of the other
+        // style, which no table of `sashite.sanki.kernel/1` lists.
+        let mixed = VariantAssignment::new(Variant::Ogi, Variant::Chess);
+        assert!(is_droppable(piece("F"), mixed));
+        assert!(!is_droppable(piece("F'"), mixed));
+        // A chess piece is never dropped, whoever holds it.
+        assert!(!is_droppable(piece("r"), mixed));
     }
 }

@@ -187,7 +187,6 @@ fn classify_terminal(state: &SessionState) -> Verdict {
     let position = state.position();
     let side = position.active_side();
     let variants = position.variants();
-    let opponent_variant = position.variant_of(side.flip());
     let piece_at = |square: Square| position.piece_at(square);
 
     let first_hand: Vec<Piece> = position.hand(Side::First).map(|(piece, _)| piece).collect();
@@ -209,7 +208,7 @@ fn classify_terminal(state: &SessionState) -> Verdict {
     let legal = has_full_legal_move(side, variants, piece_at, own_hand, opponent_hand);
     classify(TerminalConditions {
         side_to_move: side,
-        in_check: in_check(side, opponent_variant, piece_at),
+        in_check: in_check(side, variants, piece_at),
         // The pseudo-legal set is only consulted when no legal move exists.
         has_pseudo_legal_move: legal || has_pseudo_legal_move(side, variants, piece_at, own_hand),
         has_legal_move: legal,

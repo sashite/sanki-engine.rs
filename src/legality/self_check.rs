@@ -10,7 +10,7 @@
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
-use crate::domain::variant::Variant;
+use crate::domain::variant::VariantAssignment;
 use crate::legality::check::in_check;
 
 /// True if the described move leaves `mover`'s royal **out of check** (the move
@@ -25,7 +25,8 @@ use crate::legality::check::in_check;
 /// - `ep_captured`, if present, removes the en-passant-captured piece (on a
 ///   square **distinct** from `to`).
 ///
-/// `opponent_variant` is the opponent's (the potential attacker's) variant.
+/// `variants` is the pairing's assignment, under which each potential attacker
+/// attacks by the variant of its style.
 ///
 /// **Castling** is not handled here: it moves two pieces and forbids *passing
 /// through* check; its legality belongs to [`crate::legality::castling`].
@@ -33,7 +34,7 @@ use crate::legality::check::in_check;
 #[must_use]
 pub fn move_is_safe(
     mover: Side,
-    opponent_variant: Variant,
+    variants: VariantAssignment,
     origin: Option<Square>,
     to: Square,
     placed: Piece,
@@ -54,7 +55,7 @@ pub fn move_is_safe(
             piece_at(square)
         }
     };
-    !in_check(mover, opponent_variant, post)
+    !in_check(mover, variants, post)
 }
 
 #[cfg(test)]
@@ -70,8 +71,12 @@ mod tests {
     use crate::domain::piece::Piece;
     use crate::domain::side::Side;
     use crate::domain::square::Square;
-    use crate::domain::variant::Variant;
+    use crate::domain::variant::{Variant, VariantAssignment};
     use sashite_epin::Identifier as Epin;
+
+    /// The same-variant pairings these tests are played in.
+    const CHESS: VariantAssignment = VariantAssignment::mirror(Variant::Chess);
+    const OGI: VariantAssignment = VariantAssignment::mirror(Variant::Ogi);
 
     fn sq(s: &str) -> Square {
         Square::parse(s).expect("valid square")
@@ -97,7 +102,7 @@ mod tests {
         // Moving it off the file exposes the king -> unsafe.
         assert!(!move_is_safe(
             Side::First,
-            Variant::Chess,
+            CHESS,
             Some(sq("e4")),
             sq("c6"),
             piece("B"),
@@ -113,7 +118,7 @@ mod tests {
         // Leaving the file: safe.
         assert!(move_is_safe(
             Side::First,
-            Variant::Chess,
+            CHESS,
             Some(sq("e1")),
             sq("d1"),
             piece("K^"),
@@ -123,7 +128,7 @@ mod tests {
         // Staying on the file: still in check.
         assert!(!move_is_safe(
             Side::First,
-            Variant::Chess,
+            CHESS,
             Some(sq("e1")),
             sq("e2"),
             piece("K^"),
@@ -138,7 +143,7 @@ mod tests {
         let b = board(&[("e1", "K^"), ("e2", "r")]);
         assert!(move_is_safe(
             Side::First,
-            Variant::Chess,
+            CHESS,
             Some(sq("e1")),
             sq("e2"),
             piece("K^"),
@@ -155,7 +160,7 @@ mod tests {
         let b = board(&[("a5", "K^"), ("b5", "P"), ("c5", "p"), ("h5", "r")]);
         assert!(!move_is_safe(
             Side::First,
-            Variant::Chess,
+            CHESS,
             Some(sq("b5")),
             sq("c6"),
             piece("P"),
@@ -166,7 +171,7 @@ mod tests {
         let b2 = board(&[("a5", "K^"), ("b5", "P"), ("c5", "p")]);
         assert!(move_is_safe(
             Side::First,
-            Variant::Chess,
+            CHESS,
             Some(sq("b5")),
             sq("c6"),
             piece("P"),
@@ -183,7 +188,7 @@ mod tests {
         // Drop off the file: does not parry -> unsafe.
         assert!(!move_is_safe(
             Side::First,
-            Variant::Ogi,
+            OGI,
             None,
             sq("b4"),
             piece("F"),
@@ -193,7 +198,7 @@ mod tests {
         // Drop interposing on the file: safe.
         assert!(move_is_safe(
             Side::First,
-            Variant::Ogi,
+            OGI,
             None,
             sq("e4"),
             piece("F"),

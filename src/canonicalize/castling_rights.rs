@@ -169,15 +169,7 @@ fn castling_performable(position: &Position, side: Side, rook_square: Square) ->
         }
     };
 
-    resolve_castling(
-        side,
-        position.variant_of(side),
-        position.variant_of(side.flip()),
-        king_from,
-        king_to,
-        tentative,
-    )
-    .is_some()
+    resolve_castling(side, position.variants(), king_from, king_to, tentative).is_some()
 }
 
 /// Whether `side`'s royal (King or General) stands on its castling home square

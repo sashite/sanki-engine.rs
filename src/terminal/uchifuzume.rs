@@ -72,7 +72,6 @@ pub fn is_uchifuzume(
 
     let dropper = dropped.side();
     let opponent = dropper.flip();
-    let dropper_variant = variants.variant_of(dropper);
 
     // Single-square gate: the dropped Fu's only attack is the square directly
     // in front of it; the drop can be mate only if the opponent's royal stands
@@ -96,8 +95,7 @@ pub fn is_uchifuzume(
     };
 
     // Checkmate = opponent in check AND without any legal move.
-    in_check(opponent, dropper_variant, post)
-        && !has_legal_move(opponent, variants, post, opponent_hand)
+    in_check(opponent, variants, post) && !has_legal_move(opponent, variants, post, opponent_hand)
 }
 
 /// [`is_uchifuzume`] over a [`Position`]: collects the variant assignment, the

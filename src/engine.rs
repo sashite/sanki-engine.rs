@@ -37,8 +37,9 @@ use crate::domain::side::Side;
 use crate::domain::square::Square;
 use crate::domain::variant::Variant;
 use crate::legality::check::in_check;
+use crate::legality::drops::is_droppable;
 use crate::legality::resolve::resolve;
-use crate::movement::generate::pseudo_legal_destinations;
+use crate::movement::generate::piece_destinations;
 use crate::position::Position;
 use crate::terminal::dead_position::is_dead_position;
 use crate::terminal::legal_set::{has_full_legal_move, has_pseudo_legal_move};
@@ -142,7 +143,6 @@ pub fn apply_ply(position: &Position, mv: &Move) -> Result<Applied, IllegalReaso
 pub fn status(position: &Position) -> Verdict {
     let side = position.active_side();
     let variants = position.variants();
-    let opponent_variant = position.variant_of(side.flip());
     let piece_at = |square: Square| position.piece_at(square);
 
     let first_hand: Vec<Piece> = position
@@ -167,7 +167,7 @@ pub fn status(position: &Position) -> Verdict {
 
     classify(TerminalConditions {
         side_to_move: side,
-        in_check: in_check(side, opponent_variant, piece_at),
+        in_check: in_check(side, variants, piece_at),
         has_pseudo_legal_move: has_pseudo_legal_move(side, variants, piece_at, own_hand),
         has_legal_move: has_full_legal_move(side, variants, piece_at, own_hand, opponent_hand),
         insufficient: is_dead_position(variants, piece_at, &first_hand, &second_hand),
@@ -232,13 +232,21 @@ pub fn legal_moves(position: &Position) -> Vec<Move> {
     }
 
     if variant == Variant::Ogi {
+        // A drop is named by its piece, not by the held token: two droppable
+        // tokens of one letter (`F` and `F'`, between two ōgi players) are one
+        // drop, listed once.
+        let mut named: Vec<&'static str> = Vec::new();
         for (piece, count) in position.hand(side) {
-            if count == 0 {
+            if count == 0 || !is_droppable(piece, position.variants()) {
                 continue;
             }
             let Some(name) = ogi_drop_name(piece) else {
                 continue;
             };
+            if named.contains(&name) {
+                continue;
+            }
+            named.push(name);
             let Ok(actor) = ActorName::parse(name) else {
                 continue;
             };
@@ -264,18 +272,11 @@ pub fn legal_moves(position: &Position) -> Vec<Move> {
 /// targets, plus the king's castling targets and a foot soldier's neighbours.
 /// Deduplicated; [`validate`] is the final legality oracle.
 fn candidate_destinations(position: &Position, from: Square, piece: Piece) -> Vec<Square> {
-    let side = position.active_side();
-    let variant = position.active_variant();
     let mut tos: Vec<Square> = Vec::new();
 
-    for square in pseudo_legal_destinations(
-        variant,
-        side,
-        piece.kind_letter(),
-        piece.is_enhanced(),
-        from,
-        |square: Square| position.piece_at(square).map(Piece::side),
-    ) {
+    for square in piece_destinations(piece, position.variants(), from, |square: Square| {
+        position.piece_at(square).map(Piece::side)
+    }) {
         push_unique(square, &mut tos);
     }
 
@@ -793,5 +794,33 @@ mod tests {
             ),
             "expected checkmate, got {verdict:?}"
         );
+    }
+
+    #[test]
+    fn legal_moves_list_a_drop_once_and_only_for_a_token_the_hand_lists() {
+        // Two lone Kings and an ōgi hand: 5 King moves, and the Fu's 55 drops
+        // (64 squares less the two Kings and the last rank's other seven).
+        let with_hand = |hand: &str| {
+            let moves = legal_moves(&pos(&format!("4k^3/8/8/8/8/8/8/4K^3 {hand}/ J/j")));
+            let mut distinct = moves.clone();
+            distinct.sort_by_key(|m| format!("{m:?}"));
+            distinct.dedup();
+            assert_eq!(distinct.len(), moves.len(), "duplicates with {hand}");
+            moves.len()
+        };
+        assert_eq!(with_hand(""), 5);
+        assert_eq!(with_hand("F"), 60);
+        assert_eq!(with_hand("2F"), 60);
+        // The derivation marker is silent between two ōgi players: `F` and
+        // `F'` are the same drop, listed once.
+        assert_eq!(with_hand("F'"), 60);
+        assert_eq!(with_hand("FF'"), 60);
+        // A marked token, a promoted piece, a letter of another vocabulary:
+        // the hand lists none of them.
+        for hand in ["+F", "-F", "F^", "T", "Q"] {
+            assert_eq!(with_hand(hand), 5, "{hand}");
+        }
+        // Beside a plain Fu they add nothing.
+        assert_eq!(with_hand("+FF"), 60);
     }
 }

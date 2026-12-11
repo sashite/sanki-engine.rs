@@ -87,6 +87,18 @@ impl Piece {
         matches!(self.0.state(), State::Normal)
     }
 
+    /// Whether the token bears the EPIN derivation marker `'`. What the marker
+    /// selects is the position's to say: between two variants of different
+    /// styles, a derived piece has the **other** side's style (the Prisoner
+    /// of `sashite.sanki.kernel/2`); between two variants of one style it
+    /// selects nothing (the Jade King of an ōgi composition). See
+    /// [`VariantAssignment::variant_of_piece`](crate::domain::variant::VariantAssignment::variant_of_piece).
+    #[inline]
+    #[must_use]
+    pub fn is_derived(self) -> bool {
+        self.0.is_derived()
+    }
+
     /// True if the piece belongs to `side`.
     #[inline]
     #[must_use]

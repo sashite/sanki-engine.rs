@@ -115,26 +115,26 @@ use sashite_sanki_engine::movement::attack;
 use sashite_sanki_engine::position::Position;
 
 let mated = Position::parse("R6-k^/6pp/8/8/8/8/8/4K^3 / w/W").expect("valid FEEN");
-let variant = mated.variant_of(Side::First);
+let variants = mated.variants();
 let royal = Square::parse("h8").expect("valid square");
 let rook = Square::parse("a8").expect("valid square");
 
 // Is the royal attacked at all? The check test — it stops at the first attacker.
-assert!(attack::is_attacked(royal, Side::First, variant, |s| mated.piece_at(s)));
+assert!(attack::is_attacked(royal, Side::First, variants, |s| mated.piece_at(s)));
 
 // By which pieces? Here exactly one, and this is the rook that mates.
-let checkers = attack::attackers_of(royal, Side::First, variant, |s| mated.piece_at(s));
+let checkers = attack::attackers_of(royal, Side::First, variants, |s| mated.piece_at(s));
 assert_eq!(checkers, vec![rook]);
 
 // Does one named piece bear on one named square?
-assert!(attack::attacks_from(rook, variant, royal, |s| mated.piece_at(s)));
+assert!(attack::attacks_from(rook, variants, royal, |s| mated.piece_at(s)));
 ```
 
 The relation ignores the occupant of the target square, so `attacks_from` also
-answers "does this piece **defend** that one". The variant parameter is the
-variant of the *attacking* side — `variant_of(side)`, never `active_variant()` —
-because a foot-soldier's attack pattern is the one geometry its letter does not
-settle: a chess Pawn bears on its forward diagonals, an ōgi Fu straight ahead.
+answers "does this piece **defend** that one". The `variants` parameter is the
+pairing's assignment, `position.variants()`: each piece attacks by the variant
+of its **style**, because its letter alone does not settle its geometry — a
+chess Pawn bears on its forward diagonals, an ōgi Fu straight ahead.
 
 ## Input formats
 

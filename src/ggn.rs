@@ -31,9 +31,12 @@
 //! uchifuzume — see the module test `nifu_is_not_in_the_document`.
 //!
 //! **QPI matching (normative for this export).** A QPI value in `must` / `deny`
-//! matches a piece iff the piece's style letter (cased by its side), state
-//! marker, letter and terminal marker are all equal to the value's — the
-//! derivation marker `'` of EPIN, which QPI does not carry, is ignored.
+//! matches a piece iff the piece's QPI ([`qpi_in`]) — style letter and its
+//! case, state marker, letter and terminal marker — equals the value. The
+//! derivation marker `'` of EPIN is not part of QPI: between two variants of
+//! one style it is ignored, and between two different variants it is what
+//! selects the style — the other side's — so that a bare token and a derived
+//! one of the same side are then two different QPIs (*Kernel — Sanki* §I.2).
 //! `"empty"` is satisfied by an unoccupied square; `"enemy"` by a piece whose
 //! side differs from the side of the QPI under which the possibility is listed
 //! (GGN §7.2).
@@ -82,12 +85,39 @@ pub const fn style_letter(variant: Variant) -> char {
 }
 
 /// The QPI token of a piece of `variant` (`W:+R`, `j:k^`, …), as the document
-/// keys it and as `must` / `deny` values name it. The EPIN derivation marker is
-/// not part of QPI and is dropped.
+/// keys it and as `must` / `deny` values name it — the **native** form, whose
+/// style letter is cased by the piece's own side. The EPIN derivation marker is
+/// not part of QPI and is dropped; what it selects is [`qpi_in`]'s to say.
 #[must_use]
 pub fn qpi(piece: Piece, variant: Variant) -> String {
+    qpi_with(piece, variant, piece.side())
+}
+
+/// The QPI token of a piece in a pairing (*Kernel — Sanki* §I.2; QPI §5): the
+/// style letter is that of the variant of the piece's **style**, cased by the
+/// side of the player who has that style.
+///
+/// For a bare token this is [`qpi`] under its own side's variant — a *native*
+/// QPI, its two parts in one case. For a token bearing the derivation marker,
+/// between two different variants, it is a *derived* QPI, its two parts in
+/// opposite cases: the style letter of the **other** side's variant, in the
+/// other side's case (`c:F`, `C:f`). Between two variants of one style the
+/// marker selects nothing and the token reads as its bare form (`k^'` is
+/// `j:k^`).
+#[must_use]
+pub fn qpi_in(piece: Piece, variants: VariantAssignment) -> String {
+    qpi_with(
+        piece,
+        variants.variant_of_piece(piece),
+        variants.style_side_of(piece),
+    )
+}
+
+/// The QPI of `piece` under the style of `variant`, the style letter cased by
+/// `style_side`.
+fn qpi_with(piece: Piece, variant: Variant, style_side: Side) -> String {
     let side = piece.side();
-    let style = cased(style_letter(variant), side);
+    let style = cased(style_letter(variant), style_side);
     let state = if piece.is_enhanced() {
         "+"
     } else if piece.is_diminished() {
@@ -471,7 +501,7 @@ pub fn satisfied(
             ("empty", occupant) => occupant.is_none(),
             ("enemy", Some(piece)) => !piece.belongs_to(mover),
             ("enemy", None) => false,
-            (token, Some(piece)) => qpi(piece, variants.variant_of(piece.side())) == token,
+            (token, Some(piece)) => qpi_in(piece, variants) == token,
             (_, None) => false,
         }
     };
@@ -479,18 +509,25 @@ pub fn satisfied(
         && !possibility.deny.iter().any(|(k, v)| holds(k, v))
 }
 
-/// The destinations of the piece on `from` that some possibility of `doc`
-/// makes possible in the position, for a mover of side `mover`.
+/// The destinations of `piece`, standing on `from`, that some possibility of
+/// its document makes possible in the position.
+///
+/// `doc_of` gives each variant's document. The one read is that of the variant
+/// of the piece's **style** ([`VariantAssignment::variant_of_piece`]) — the
+/// document whose style letter the piece's QPI carries ([`qpi_in`]): its own
+/// side's for a bare token, the other side's for a derived one between two
+/// different variants.
 #[must_use]
-pub fn possible_destinations(
-    doc: &GgnDocument,
+pub fn possible_destinations<'d>(
+    doc_of: impl Fn(Variant) -> &'d GgnDocument,
     piece: Piece,
     variants: VariantAssignment,
     from: Square,
     piece_at: impl Fn(Square) -> Option<Piece>,
 ) -> Vec<Square> {
     let mover = piece.side();
-    let key = qpi(piece, variants.variant_of(mover));
+    let doc = doc_of(variants.variant_of_piece(piece));
+    let key = qpi_in(piece, variants);
     let mut out = Vec::new();
     if let Some(dests) = doc
         .get(&key)
@@ -511,16 +548,18 @@ pub fn possible_destinations(
     out
 }
 
-/// The squares a held piece of `mover` may be dropped on, per `doc`.
+/// The squares the held `piece` may be dropped on, per the document of the
+/// variant of its style (`doc_of`, as for [`possible_destinations`]).
 #[must_use]
-pub fn possible_drops(
-    doc: &GgnDocument,
+pub fn possible_drops<'d>(
+    doc_of: impl Fn(Variant) -> &'d GgnDocument,
     piece: Piece,
     variants: VariantAssignment,
     piece_at: impl Fn(Square) -> Option<Piece>,
 ) -> Vec<Square> {
     let mover = piece.side();
-    let key = qpi(piece, variants.variant_of(mover));
+    let doc = doc_of(variants.variant_of_piece(piece));
+    let key = qpi_in(piece, variants);
     let mut out = Vec::new();
     if let Some(dests) = doc.get(&key).and_then(|sources| sources.get("*")) {
         for (to, possibilities) in dests {
@@ -538,12 +577,17 @@ pub fn possible_drops(
     out
 }
 
-/// Whether `target` is attacked by side `by` per `doc` (A1): some piece of `by`
-/// has, from its square, a satisfied possibility to `target` whose destination
-/// condition is `"enemy"`, `target` being taken as occupied by an enemy.
+/// Whether `target` is attacked by side `by` (A1): some piece of `by` has, from
+/// its square, a satisfied possibility to `target` whose destination condition
+/// is `"enemy"`, `target` being taken as occupied by an enemy.
+///
+/// Each piece is read in the document of the variant of its **style**
+/// (`doc_of`, as for [`possible_destinations`]): one side's pieces may thus be
+/// read in two documents — its own, and the other side's for its derived
+/// tokens.
 #[must_use]
-pub fn attacked(
-    doc: &GgnDocument,
+pub fn attacked<'d>(
+    doc_of: impl Fn(Variant) -> &'d GgnDocument,
     target: Square,
     by: Side,
     variants: VariantAssignment,
@@ -557,8 +601,9 @@ pub fn attacked(
         if !piece.belongs_to(by) {
             return false;
         }
-        let key = qpi(piece, variants.variant_of(by));
-        doc.get(&key)
+        let key = qpi_in(piece, variants);
+        doc_of(variants.variant_of_piece(piece))
+            .get(&key)
             .and_then(|sources| sources.get(&from.to_string()))
             .and_then(|dests| dests.get(&target_key))
             .is_some_and(|possibilities| {
@@ -621,6 +666,130 @@ mod tests {
         let f6 = &doc["W:P"]["e5"]["f6"];
         let victims: Vec<&String> = f6.iter().filter_map(|p| p.must.get("f5")).collect();
         assert_eq!(victims, vec!["w:-p", "j:-f", "c:-s"]);
+    }
+
+    fn piece(token: &str) -> Piece {
+        Piece::new(sashite_epin::Identifier::parse(token).expect("valid EPIN token"))
+    }
+
+    #[test]
+    fn a_bare_token_has_a_native_qpi_in_every_pairing() {
+        let pairing = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+        for (token, expected) in [("F", "J:F"), ("+R", "J:+R"), ("-k^", "c:-k^"), ("s", "c:s")] {
+            let p = piece(token);
+            assert_eq!(qpi_in(p, pairing), expected);
+            assert_eq!(
+                qpi_in(p, pairing),
+                qpi(p, pairing.variant_of(p.side())),
+                "the native form"
+            );
+        }
+    }
+
+    #[test]
+    fn a_derived_token_has_a_derived_qpi_between_two_styles() {
+        // QPI §5: derived iff the style letter and the piece letter differ in
+        // case. The ōgi player's Prisoner is `c:F` in the first seat, `C:f` in
+        // the second; the Fu beside it stays `J:F` / `j:f`.
+        let ogi_first = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+        assert_eq!(qpi_in(piece("F'"), ogi_first), "c:F");
+        assert_eq!(qpi_in(piece("F"), ogi_first), "J:F");
+        let ogi_second = VariantAssignment::new(Variant::Xiongqi, Variant::Ogi);
+        assert_eq!(qpi_in(piece("f'"), ogi_second), "C:f");
+        assert_eq!(qpi_in(piece("f"), ogi_second), "j:f");
+    }
+
+    #[test]
+    fn the_marker_is_ignored_between_two_variants_of_one_style() {
+        // The Jade King of an ōgi composition reads as the King it is.
+        let ogi = VariantAssignment::mirror(Variant::Ogi);
+        assert_eq!(qpi_in(piece("k^'"), ogi), "j:k^");
+        assert_eq!(qpi_in(piece("-k^'"), ogi), "j:-k^");
+        assert_eq!(qpi_in(piece("k^'"), ogi), qpi_in(piece("k^"), ogi));
+    }
+
+    #[test]
+    fn a_qpi_condition_tells_a_derived_token_from_a_bare_one() {
+        let ogi_first = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+        let fu_on_e4 = GgnPossibility {
+            must: BTreeMap::from([("e4".to_owned(), "J:F".to_owned())]),
+            deny: BTreeMap::new(),
+        };
+        let at = |token: &'static str| {
+            move |sq: Square| {
+                (sq == Square::parse("e4").expect("valid square")).then(|| piece(token))
+            }
+        };
+        assert!(satisfied(&fu_on_e4, Side::First, ogi_first, at("F"), None));
+        assert!(!satisfied(
+            &fu_on_e4,
+            Side::First,
+            ogi_first,
+            at("F'"),
+            None
+        ));
+
+        // Between two ōgi players the marker is silent: the same condition
+        // holds for the bare and for the marked token.
+        let ogi = VariantAssignment::mirror(Variant::Ogi);
+        let king_on_e4 = GgnPossibility {
+            must: BTreeMap::from([("e4".to_owned(), "j:k^".to_owned())]),
+            deny: BTreeMap::new(),
+        };
+        assert!(satisfied(&king_on_e4, Side::First, ogi, at("k^"), None));
+        assert!(satisfied(&king_on_e4, Side::First, ogi, at("k^'"), None));
+    }
+
+    #[test]
+    fn a_derived_token_is_read_in_the_document_of_its_style() {
+        // Ōgi (first) against xiongqi (second). A piece of the Chinese style in
+        // the ōgi camp is keyed `c:F`, and that key lives in xiongqi's
+        // document: the ōgi side is read in two documents.
+        let e4 = Square::parse("e4").expect("valid square");
+        let e5 = Square::parse("e5").expect("valid square");
+        let step = |condition: &str| GgnPossibility {
+            must: BTreeMap::from([("e5".to_owned(), condition.to_owned())]),
+            deny: BTreeMap::new(),
+        };
+        let mut xiongqi = GgnDocument::new();
+        xiongqi
+            .entry("c:F".to_owned())
+            .or_default()
+            .entry("e4".to_owned())
+            .or_default()
+            .insert("e5".to_owned(), vec![step("empty"), step("enemy")]);
+        xiongqi
+            .entry("c:F".to_owned())
+            .or_default()
+            .entry("*".to_owned())
+            .or_default()
+            .insert("e5".to_owned(), vec![step("empty")]);
+        let ogi = GgnDocument::new();
+        let doc_of = |variant: Variant| match variant {
+            Variant::Xiongqi => &xiongqi,
+            Variant::Ogi | Variant::Chess => &ogi,
+        };
+        let pairing = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+        let on_e4 = |token: &'static str| move |sq: Square| (sq == e4).then(|| piece(token));
+        let nothing = |_: Square| None;
+
+        // The derived token: found, in the other side's document.
+        assert_eq!(
+            possible_destinations(doc_of, piece("F'"), pairing, e4, on_e4("F'")),
+            vec![e5]
+        );
+        assert_eq!(
+            possible_drops(doc_of, piece("F'"), pairing, nothing),
+            vec![e5]
+        );
+        assert!(attacked(doc_of, e5, Side::First, pairing, on_e4("F'")));
+        assert!(!attacked(doc_of, e5, Side::Second, pairing, on_e4("F'")));
+
+        // The bare token of the same side and letter is another piece: keyed
+        // `J:F`, read in ōgi's document, where this test wrote nothing.
+        assert!(possible_destinations(doc_of, piece("F"), pairing, e4, on_e4("F")).is_empty());
+        assert!(possible_drops(doc_of, piece("F"), pairing, nothing).is_empty());
+        assert!(!attacked(doc_of, e5, Side::First, pairing, on_e4("F")));
     }
 
     #[test]

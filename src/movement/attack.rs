@@ -18,12 +18,17 @@
 //! makes [`attacks_from`] answer "does this piece **defend** that one".
 //!
 //! The module is **decoupled from `Position`**: it receives a `piece_at` closure
-//! and the attacker's variant, which makes it pure and directly testable.
+//! and the pairing's variants, which makes it pure and directly testable.
 //! Callers (check detection, castling legality, *uchifuzume*) provide
-//! `|s| position.piece_at(s)`, `position.variant_of(by)` and `by`.
+//! `|s| position.piece_at(s)`, `position.variants()` and `by`.
 //!
-//! The dispatch relies on each piece's **type letter** (canonical uppercase),
-//! building on the already-verified geometric components:
+//! The dispatch relies on each piece's [`Kind`] — the variant of its **style**,
+//! its type letter (canonical uppercase), whether it is native or foreign, and
+//! its markers — building on the already-verified geometric components. The kind is resolved
+//! **per piece** ([`Kind::of_piece`]): a piece bearing the derivation marker,
+//! between two different variants, is read in the other side's table although
+//! it attacks *for* its own side — and attacks nothing when that table does not
+//! list it, as is the case of every such token under `sashite.sanki.kernel/1`.
 //!
 //! | Letter | Piece (variant) | Attack |
 //! |--------|-----------------|--------|
@@ -43,16 +48,18 @@
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
-use crate::domain::variant::Variant;
+use crate::domain::variant::VariantAssignment;
+use crate::movement::kind::Kind;
 use crate::movement::{foot_soldier, gold_directions, leaper, slider, stepper, Occupancy};
 
-/// True if `target` is attacked by at least one piece of side `by` (of variant
-/// `by_variant`) in the position described by `piece_at`.
+/// True if `target` is attacked by at least one piece of side `by` in the
+/// position described by `piece_at`, each piece attacking by the variant of
+/// its style under `variants`.
 #[must_use]
 pub fn is_attacked(
     target: Square,
     by: Side,
-    by_variant: Variant,
+    variants: VariantAssignment,
     piece_at: impl Fn(Square) -> Option<Piece>,
 ) -> bool {
     // Occupancy relative to the attacker: any piece, friendly or enemy, blocks a
@@ -60,14 +67,14 @@ pub fn is_attacked(
     let occupancy = |s: Square| Occupancy::of(piece_at(s).map(Piece::side), by);
     Square::all().any(|from| match piece_at(from) {
         Some(piece) if piece.belongs_to(by) => {
-            piece_attacks(by_variant, piece, by, from, target, &occupancy)
+            piece_attacks(variants, piece, by, from, target, &occupancy)
         }
         _ => false,
     })
 }
 
-/// The squares holding a piece of side `by` (of variant `by_variant`) that
-/// attacks `target`, in board order.
+/// The squares holding a piece of side `by` that attacks `target`, in board
+/// order, each piece attacking by the variant of its style under `variants`.
 ///
 /// The set [`is_attacked`] only reports the emptiness of. Use it where the
 /// *number* of attackers or their *kinds* decide the answer; prefer
@@ -81,14 +88,14 @@ pub fn is_attacked(
 pub fn attackers_of(
     target: Square,
     by: Side,
-    by_variant: Variant,
+    variants: VariantAssignment,
     piece_at: impl Fn(Square) -> Option<Piece>,
 ) -> Vec<Square> {
     let occupancy = |s: Square| Occupancy::of(piece_at(s).map(Piece::side), by);
     Square::all()
         .filter(|&from| match piece_at(from) {
             Some(piece) if piece.belongs_to(by) => {
-                piece_attacks(by_variant, piece, by, from, target, &occupancy)
+                piece_attacks(variants, piece, by, from, target, &occupancy)
             }
             _ => false,
         })
@@ -98,16 +105,13 @@ pub fn attackers_of(
 /// True if the piece standing on `from` attacks `target`; false if `from` is
 /// empty.
 ///
-/// `from_variant` MUST be the variant of the side the piece on `from` belongs
-/// to — `position.variant_of(piece.side())`, not `position.active_variant()`.
-/// The distinction is not cosmetic: a foot-soldier's attack pattern is the one
-/// place the letter alone does not settle the geometry, so passing the other
-/// camp's variant in a cross-variant position silently answers about a
-/// different piece.
+/// The piece attacks by the variant of its style under `variants`
+/// ([`VariantAssignment::variant_of_piece`]) — never by the active side's:
+/// the letter alone does not settle the geometry, and the pairing does.
 #[must_use]
 pub fn attacks_from(
     from: Square,
-    from_variant: Variant,
+    variants: VariantAssignment,
     target: Square,
     piece_at: impl Fn(Square) -> Option<Piece>,
 ) -> bool {
@@ -115,53 +119,56 @@ pub fn attacks_from(
         Some(piece) => {
             let side = piece.side();
             let occupancy = |s: Square| Occupancy::of(piece_at(s).map(Piece::side), side);
-            piece_attacks(from_variant, piece, side, from, target, &occupancy)
+            piece_attacks(variants, piece, side, from, target, &occupancy)
         }
         None => false,
     }
 }
 
-/// True if `piece` (side `side`, variant `variant`) placed on `from` attacks
-/// `target`.
+/// True if `piece` (of side `side`) placed on `from` attacks `target`, the
+/// piece being what the pairing says it is ([`Kind::of_piece`]).
 fn piece_attacks(
-    variant: Variant,
+    variants: VariantAssignment,
     piece: Piece,
     side: Side,
     from: Square,
     target: Square,
     occupancy: &impl Fn(Square) -> Occupancy,
 ) -> bool {
-    match piece.kind_letter() {
+    let Some(kind) = Kind::of_piece(piece, variants) else {
+        // Not listed by the variant of its style: attacks nothing.
+        return false;
+    };
+    let variant = variants.variant_of_piece(piece);
+    match kind {
         // King (chess/ōgi): one step in the eight adjacent directions.
-        'K' => stepper::attacks(from, &stepper::KING, target),
+        Kind::King => stepper::attacks(from, &stepper::KING, target),
         // General (xiongqi): captures Chariot-style — this is what realizes the
         // "flying general" when the line between the two kings is clear.
-        'G' => slider::attacks(from, &slider::ORTHOGONAL, target, occupancy),
+        Kind::General => slider::attacks(from, &slider::ORTHOGONAL, target, occupancy),
         // Queen (chess).
-        'Q' => slider::attacks(from, &slider::OCTILINEAR, target, occupancy),
+        Kind::Queen => slider::attacks(from, &slider::OCTILINEAR, target, occupancy),
         // Rook (chess/ōgi) / Chariot (xiongqi).
-        'R' => slider::attacks(from, &slider::ORTHOGONAL, target, occupancy),
+        Kind::Rook => slider::attacks(from, &slider::ORTHOGONAL, target, occupancy),
         // Bishop (chess/ōgi) / Bear (xiongqi).
-        'B' => slider::attacks(from, &slider::DIAGONAL, target, occupancy),
+        Kind::Bishop => slider::attacks(from, &slider::DIAGONAL, target, occupancy),
         // Knight (all three variants, never blocked).
-        'N' => leaper::attacks(from, &leaper::KNIGHT, target),
+        Kind::Knight => leaper::attacks(from, &leaper::KNIGHT, target),
         // Princess (ōgi): Bishop + Knight.
-        'I' => {
+        Kind::Princess => {
             slider::attacks(from, &slider::DIAGONAL, target, occupancy)
                 || leaper::attacks(from, &leaper::KNIGHT, target)
         }
         // Empress (xiongqi): Chariot + Knight.
-        'E' => {
+        Kind::Empress => {
             slider::attacks(from, &slider::ORTHOGONAL, target, occupancy)
                 || leaper::attacks(from, &leaper::KNIGHT, target)
         }
         // Tokin (ōgi): gold general's move (one step, single source of the
         // directions).
-        'T' => stepper::attacks(from, &gold_directions(side), target),
+        Kind::Tokin => stepper::attacks(from, &gold_directions(side), target),
         // Foot-soldiers: Pawn, Fu, Soldier (variant-specific attack pattern).
-        'P' | 'F' | 'S' => foot_soldier::attacks(variant, side, from, target),
-        // Outside the vocabulary: attacks nothing.
-        _ => false,
+        Kind::FootSoldier => foot_soldier::attacks(variant, side, from, target),
     }
 }
 
@@ -178,8 +185,13 @@ mod tests {
     use crate::domain::piece::Piece;
     use crate::domain::side::Side;
     use crate::domain::square::Square;
-    use crate::domain::variant::Variant;
+    use crate::domain::variant::{Variant, VariantAssignment};
     use sashite_epin::Identifier as Epin;
+
+    /// The same-variant pairings these tests are played in.
+    const CHESS: VariantAssignment = VariantAssignment::mirror(Variant::Chess);
+    const OGI: VariantAssignment = VariantAssignment::mirror(Variant::Ogi);
+    const XIONGQI: VariantAssignment = VariantAssignment::mirror(Variant::Xiongqi);
 
     fn sq(s: &str) -> Square {
         Square::parse(s).expect("valid square")
@@ -204,85 +216,165 @@ mod tests {
     fn rook_attacks_in_line_but_blocked() {
         // White rook on a1; target a8. Clear line -> attack.
         let b = board(&[("a1", "R")]);
-        assert!(is_attacked(sq("a8"), Side::First, Variant::Chess, &b));
+        assert!(is_attacked(sq("a8"), Side::First, CHESS, &b));
         // A blocker on a4 (whatever the side) cuts the attack beyond it.
         let b2 = board(&[("a1", "R"), ("a4", "p")]);
-        assert!(!is_attacked(sq("a8"), Side::First, Variant::Chess, &b2));
-        assert!(is_attacked(sq("a4"), Side::First, Variant::Chess, &b2)); // captures the blocker
+        assert!(!is_attacked(sq("a8"), Side::First, CHESS, &b2));
+        assert!(is_attacked(sq("a4"), Side::First, CHESS, &b2)); // captures the blocker
     }
 
     #[test]
     fn queen_attacks_all_eight_directions() {
         let b = board(&[("d4", "Q")]);
-        assert!(is_attacked(sq("d8"), Side::First, Variant::Chess, &b)); // orthogonal
-        assert!(is_attacked(sq("a1"), Side::First, Variant::Chess, &b)); // diagonal
-        assert!(!is_attacked(sq("e6"), Side::First, Variant::Chess, &b)); // neither line
+        assert!(is_attacked(sq("d8"), Side::First, CHESS, &b)); // orthogonal
+        assert!(is_attacked(sq("a1"), Side::First, CHESS, &b)); // diagonal
+        assert!(!is_attacked(sq("e6"), Side::First, CHESS, &b)); // neither line
     }
 
     #[test]
     fn bishop_attacks_diagonally_only() {
         let b = board(&[("d4", "B")]);
-        assert!(is_attacked(sq("a1"), Side::First, Variant::Chess, &b)); // diagonal
-        assert!(is_attacked(sq("h8"), Side::First, Variant::Chess, &b)); // diagonal
-        assert!(!is_attacked(sq("d8"), Side::First, Variant::Chess, &b)); // not orthogonal
+        assert!(is_attacked(sq("a1"), Side::First, CHESS, &b)); // diagonal
+        assert!(is_attacked(sq("h8"), Side::First, CHESS, &b)); // diagonal
+        assert!(!is_attacked(sq("d8"), Side::First, CHESS, &b)); // not orthogonal
     }
 
     #[test]
     fn knight_leaps_over() {
         let b = board(&[("d4", "N"), ("d5", "p"), ("d3", "p")]);
-        assert!(is_attacked(sq("e6"), Side::First, Variant::Chess, &b));
-        assert!(is_attacked(sq("f5"), Side::First, Variant::Chess, &b));
-        assert!(!is_attacked(sq("d6"), Side::First, Variant::Chess, &b));
+        assert!(is_attacked(sq("e6"), Side::First, CHESS, &b));
+        assert!(is_attacked(sq("f5"), Side::First, CHESS, &b));
+        assert!(!is_attacked(sq("d6"), Side::First, CHESS, &b));
     }
 
     #[test]
     fn pawn_attacks_diagonally_not_straight() {
         let b = board(&[("e4", "P")]);
-        assert!(is_attacked(sq("d5"), Side::First, Variant::Chess, &b));
-        assert!(is_attacked(sq("f5"), Side::First, Variant::Chess, &b));
-        assert!(!is_attacked(sq("e5"), Side::First, Variant::Chess, &b));
+        assert!(is_attacked(sq("d5"), Side::First, CHESS, &b));
+        assert!(is_attacked(sq("f5"), Side::First, CHESS, &b));
+        assert!(!is_attacked(sq("e5"), Side::First, CHESS, &b));
     }
 
     #[test]
     fn king_attacks_adjacent_squares() {
         let b = board(&[("e4", "K^")]);
-        assert!(is_attacked(sq("e5"), Side::First, Variant::Chess, &b));
-        assert!(is_attacked(sq("d3"), Side::First, Variant::Chess, &b));
-        assert!(!is_attacked(sq("e6"), Side::First, Variant::Chess, &b));
+        assert!(is_attacked(sq("e5"), Side::First, CHESS, &b));
+        assert!(is_attacked(sq("d3"), Side::First, CHESS, &b));
+        assert!(!is_attacked(sq("e6"), Side::First, CHESS, &b));
+    }
+
+    #[test]
+    fn a_foreign_token_no_table_lists_attacks_nothing() {
+        // Chess (first) against ōgi (second). A first-side token bearing the
+        // derivation marker is a piece of the ōgi style standing in the chess
+        // camp — `j:F`, `j:R`, `j:P` — and the ōgi table of
+        // `sashite.sanki.kernel/1` lists no such piece: sharing a letter with
+        // a Fu, a Rook or a Pawn does not make it one.
+        let pairing = VariantAssignment::new(Variant::Chess, Variant::Ogi);
+        for token in ["F'", "R'", "P'", "+P'", "K^'"] {
+            let squares = [("e4", token)];
+            let b = board(&squares);
+            for target in Square::all() {
+                assert!(
+                    !is_attacked(target, Side::First, pairing, &b),
+                    "{token} {target}"
+                );
+                assert!(
+                    !is_attacked(target, Side::Second, pairing, &b),
+                    "{token} {target}"
+                );
+                assert!(!attacks_from(sq("e4"), pairing, target, &b), "{token}");
+            }
+        }
+        // The bare tokens beside them are the chess pieces they spell.
+        let b = board(&[("e4", "R"), ("b4", "P")]);
+        assert!(is_attacked(sq("e8"), Side::First, pairing, &b));
+        assert!(is_attacked(sq("a5"), Side::First, pairing, &b));
+        assert_eq!(
+            attackers_of(sq("e8"), Side::First, pairing, &b),
+            vec![sq("e4")]
+        );
+    }
+
+    #[test]
+    fn a_letter_outside_its_variants_vocabulary_attacks_nothing() {
+        // A bare `F` in a chess camp is no chess piece: it has no entry in the
+        // chess table, and so no attack.
+        let pairing = VariantAssignment::new(Variant::Chess, Variant::Ogi);
+        let b = board(&[("e4", "F")]);
+        for target in Square::all() {
+            assert!(!is_attacked(target, Side::First, pairing, &b), "{target}");
+        }
+    }
+
+    #[test]
+    fn a_token_whose_markers_no_table_lists_attacks_nothing() {
+        // A letter of the vocabulary under a state or a terminal marker no
+        // rule produces on that piece is not that piece.
+        for token in ["+Q", "-Q", "Q^", "+N", "B^", "K", "+K^", "R^", "P^"] {
+            let squares = [("e4", token)];
+            let b = board(&squares);
+            for target in Square::all() {
+                assert!(!is_attacked(target, Side::First, CHESS, &b), "{token}");
+            }
+        }
+        // The markers a rule does produce leave the attack as it is.
+        for token in ["+R", "-R", "R"] {
+            let squares = [("e4", token)];
+            assert!(is_attacked(sq("e8"), Side::First, CHESS, board(&squares)));
+        }
+        let squares = [("e4", "-K^")];
+        assert!(is_attacked(sq("d5"), Side::First, CHESS, board(&squares)));
+    }
+
+    #[test]
+    fn the_marker_is_silent_between_two_variants_of_one_style() {
+        // The Jade King of an ōgi composition attacks as the King it is.
+        let ogi = OGI;
+        let jade = board(&[("e5", "k^'")]);
+        let plain = board(&[("e5", "k^")]);
+        for target in Square::all() {
+            assert_eq!(
+                is_attacked(target, Side::Second, ogi, &jade),
+                is_attacked(target, Side::Second, ogi, &plain),
+                "{target}"
+            );
+        }
+        assert!(is_attacked(sq("d4"), Side::Second, ogi, &jade));
     }
 
     #[test]
     fn flying_general_attacks_in_line() {
         // Xiongqi General: Chariot reach.
         let b = board(&[("e1", "G^")]);
-        assert!(is_attacked(sq("e8"), Side::First, Variant::Xiongqi, &b));
-        assert!(!is_attacked(sq("f2"), Side::First, Variant::Xiongqi, &b));
+        assert!(is_attacked(sq("e8"), Side::First, XIONGQI, &b));
+        assert!(!is_attacked(sq("f2"), Side::First, XIONGQI, &b));
     }
 
     #[test]
     fn empress_combines_chariot_and_knight() {
         let b = board(&[("d4", "E")]);
-        assert!(is_attacked(sq("d8"), Side::First, Variant::Xiongqi, &b)); // chariot
-        assert!(is_attacked(sq("e6"), Side::First, Variant::Xiongqi, &b)); // knight
-        assert!(!is_attacked(sq("f6"), Side::First, Variant::Xiongqi, &b)); // neither
+        assert!(is_attacked(sq("d8"), Side::First, XIONGQI, &b)); // chariot
+        assert!(is_attacked(sq("e6"), Side::First, XIONGQI, &b)); // knight
+        assert!(!is_attacked(sq("f6"), Side::First, XIONGQI, &b)); // neither
     }
 
     #[test]
     fn princess_combines_bishop_and_knight() {
         let b = board(&[("d4", "I")]);
-        assert!(is_attacked(sq("g7"), Side::First, Variant::Ogi, &b)); // bishop
-        assert!(is_attacked(sq("e6"), Side::First, Variant::Ogi, &b)); // knight
-        assert!(!is_attacked(sq("d8"), Side::First, Variant::Ogi, &b)); // not orthogonal
+        assert!(is_attacked(sq("g7"), Side::First, OGI, &b)); // bishop
+        assert!(is_attacked(sq("e6"), Side::First, OGI, &b)); // knight
+        assert!(!is_attacked(sq("d8"), Side::First, OGI, &b)); // not orthogonal
     }
 
     #[test]
     fn tokin_attacks_as_gold_general() {
         // First's Tokin on e4: orthogonals + forward diagonals (e5 on the +rank side).
         let b = board(&[("e4", "T")]);
-        assert!(is_attacked(sq("e5"), Side::First, Variant::Ogi, &b)); // forward
-        assert!(is_attacked(sq("d5"), Side::First, Variant::Ogi, &b)); // forward diagonal
-        assert!(is_attacked(sq("e3"), Side::First, Variant::Ogi, &b)); // orthogonal backward
-        assert!(!is_attacked(sq("d3"), Side::First, Variant::Ogi, &b)); // backward diagonal: no
+        assert!(is_attacked(sq("e5"), Side::First, OGI, &b)); // forward
+        assert!(is_attacked(sq("d5"), Side::First, OGI, &b)); // forward diagonal
+        assert!(is_attacked(sq("e3"), Side::First, OGI, &b)); // orthogonal backward
+        assert!(!is_attacked(sq("d3"), Side::First, OGI, &b)); // backward diagonal: no
     }
 
     #[test]
@@ -290,18 +382,18 @@ mod tests {
         // Second's Tokin on e4: the vertical mirror — forward diagonals point
         // toward the lower ranks (d3, not d5).
         let b = board(&[("e4", "t")]);
-        assert!(is_attacked(sq("e3"), Side::Second, Variant::Ogi, &b)); // forward
-        assert!(is_attacked(sq("d3"), Side::Second, Variant::Ogi, &b)); // forward diagonal
-        assert!(is_attacked(sq("e5"), Side::Second, Variant::Ogi, &b)); // orthogonal backward
-        assert!(!is_attacked(sq("d5"), Side::Second, Variant::Ogi, &b)); // backward diagonal: no
+        assert!(is_attacked(sq("e3"), Side::Second, OGI, &b)); // forward
+        assert!(is_attacked(sq("d3"), Side::Second, OGI, &b)); // forward diagonal
+        assert!(is_attacked(sq("e5"), Side::Second, OGI, &b)); // orthogonal backward
+        assert!(!is_attacked(sq("d5"), Side::Second, OGI, &b)); // backward diagonal: no
     }
 
     #[test]
     fn only_the_attacking_side_counts() {
         // An enemy rook (lowercase) does not attack on First's behalf.
         let b = board(&[("a1", "r")]);
-        assert!(!is_attacked(sq("a8"), Side::First, Variant::Chess, &b));
-        assert!(is_attacked(sq("a8"), Side::Second, Variant::Chess, &b));
+        assert!(!is_attacked(sq("a8"), Side::First, CHESS, &b));
+        assert!(is_attacked(sq("a8"), Side::Second, CHESS, &b));
     }
 
     // --- attackers_of ------------------------------------------------------
@@ -324,12 +416,12 @@ mod tests {
             ("b8", "B"),
             ("e8", "r"),
         ]);
-        let found = attackers_of(sq("e4"), Side::First, Variant::Chess, &b);
+        let found = attackers_of(sq("e4"), Side::First, CHESS, &b);
         assert_eq!(names(&found), ["e1", "a4", "f6"]);
-        assert!(is_attacked(sq("e4"), Side::First, Variant::Chess, &b));
+        assert!(is_attacked(sq("e4"), Side::First, CHESS, &b));
         // The side filter cuts both ways: Second's own rook bears down the file,
         // and Second's pawn on f4 bears away from e4, not onto it.
-        let theirs = attackers_of(sq("e4"), Side::Second, Variant::Chess, &b);
+        let theirs = attackers_of(sq("e4"), Side::Second, CHESS, &b);
         assert_eq!(names(&theirs), ["e8"]);
     }
 
@@ -338,10 +430,7 @@ mod tests {
         // The discriminating case the count exists for: the royal on g8 is
         // attacked by the rook AND the knight, and by nothing else.
         let b = board(&[("g8", "k^"), ("g1", "R"), ("f6", "N"), ("a1", "K^")]);
-        assert_eq!(
-            attackers_of(sq("g8"), Side::First, Variant::Chess, &b).len(),
-            2
-        );
+        assert_eq!(attackers_of(sq("g8"), Side::First, CHESS, &b).len(), 2);
     }
 
     #[test]
@@ -349,7 +438,7 @@ mod tests {
         // `defends` is this relation applied to an occupied square: the knight
         // on f6 attacks h7, where First's own rook stands.
         let b = board(&[("f6", "N"), ("h7", "R")]);
-        let found = attackers_of(sq("h7"), Side::First, Variant::Chess, &b);
+        let found = attackers_of(sq("h7"), Side::First, CHESS, &b);
         assert_eq!(names(&found), ["f6"]);
     }
 
@@ -368,8 +457,8 @@ mod tests {
         for target in Square::all() {
             for side in [Side::First, Side::Second] {
                 assert_eq!(
-                    is_attacked(target, side, Variant::Chess, &b),
-                    !attackers_of(target, side, Variant::Chess, &b).is_empty(),
+                    is_attacked(target, side, CHESS, &b),
+                    !attackers_of(target, side, CHESS, &b).is_empty(),
                     "disagreement on {target} for {side:?}"
                 );
             }
@@ -382,11 +471,11 @@ mod tests {
         // the facing pair illegal rather than merely unusual.
         let b = board(&[("e1", "G^"), ("e8", "g^")]);
         assert_eq!(
-            names(&attackers_of(sq("e8"), Side::First, Variant::Xiongqi, &b)),
+            names(&attackers_of(sq("e8"), Side::First, XIONGQI, &b)),
             ["e1"]
         );
         assert_eq!(
-            names(&attackers_of(sq("e1"), Side::Second, Variant::Xiongqi, &b)),
+            names(&attackers_of(sq("e1"), Side::Second, XIONGQI, &b)),
             ["e8"]
         );
     }
@@ -396,16 +485,16 @@ mod tests {
     #[test]
     fn attacks_from_is_the_per_piece_relation() {
         let b = board(&[("a1", "R"), ("a4", "p"), ("h1", "R")]);
-        assert!(attacks_from(sq("a1"), Variant::Chess, sq("a4"), &b));
-        assert!(!attacks_from(sq("a1"), Variant::Chess, sq("a8"), &b));
+        assert!(attacks_from(sq("a1"), CHESS, sq("a4"), &b));
+        assert!(!attacks_from(sq("a1"), CHESS, sq("a8"), &b));
         // The other rook reaches a1 along the rank — nothing between them.
-        assert!(attacks_from(sq("h1"), Variant::Chess, sq("a1"), &b));
+        assert!(attacks_from(sq("h1"), CHESS, sq("a1"), &b));
     }
 
     #[test]
     fn attacks_from_an_empty_square_is_false() {
         let b = board(&[("a1", "R")]);
-        assert!(!attacks_from(sq("d4"), Variant::Chess, sq("d8"), &b));
+        assert!(!attacks_from(sq("d4"), CHESS, sq("d8"), &b));
     }
 
     #[test]
@@ -413,8 +502,8 @@ mod tests {
         // A piece defends its own side's piece, and attacks the enemy's, by the
         // same relation.
         let b = board(&[("d4", "B"), ("f6", "P"), ("b6", "p")]);
-        assert!(attacks_from(sq("d4"), Variant::Chess, sq("f6"), &b));
-        assert!(attacks_from(sq("d4"), Variant::Chess, sq("b6"), &b));
+        assert!(attacks_from(sq("d4"), CHESS, sq("f6"), &b));
+        assert!(attacks_from(sq("d4"), CHESS, sq("b6"), &b));
     }
 
     #[test]
@@ -424,12 +513,12 @@ mod tests {
         // square, same side, different variant, disjoint answers — which is why
         // the parameter is the variant of THAT piece's side.
         let pawn = board(&[("e4", "P")]);
-        assert!(attacks_from(sq("e4"), Variant::Chess, sq("d5"), &pawn));
-        assert!(!attacks_from(sq("e4"), Variant::Chess, sq("e5"), &pawn));
+        assert!(attacks_from(sq("e4"), CHESS, sq("d5"), &pawn));
+        assert!(!attacks_from(sq("e4"), CHESS, sq("e5"), &pawn));
 
         let fu = board(&[("e4", "F")]);
-        assert!(attacks_from(sq("e4"), Variant::Ogi, sq("e5"), &fu));
-        assert!(!attacks_from(sq("e4"), Variant::Ogi, sq("d5"), &fu));
+        assert!(attacks_from(sq("e4"), OGI, sq("e5"), &fu));
+        assert!(!attacks_from(sq("e4"), OGI, sq("d5"), &fu));
     }
 
     #[test]
@@ -446,10 +535,10 @@ mod tests {
             ("h1", "K^"),
         ]);
         for target in Square::all() {
-            let listed = attackers_of(target, Side::First, Variant::Ogi, &b);
+            let listed = attackers_of(target, Side::First, OGI, &b);
             for from in Square::all() {
                 let owned = b(from).is_some_and(|p| p.belongs_to(Side::First));
-                let direct = owned && attacks_from(from, Variant::Ogi, target, &b);
+                let direct = owned && attacks_from(from, OGI, target, &b);
                 assert_eq!(
                     listed.contains(&from),
                     direct,

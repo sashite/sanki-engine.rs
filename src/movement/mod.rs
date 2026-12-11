@@ -1,4 +1,4 @@
-//! Movement components and dispatch (variant, letter) → rule.
+//! Movement components and dispatch piece → [`kind::Kind`] → rule.
 //!
 //! The components produce the **pseudo-legal** targets (before the self-check
 //! filter, which belongs to `legality`). They are *purely geometric*: they know
@@ -9,6 +9,7 @@
 pub mod attack;
 pub mod foot_soldier;
 pub mod generate;
+pub mod kind;
 pub mod leaper;
 pub mod slider;
 pub mod stepper;

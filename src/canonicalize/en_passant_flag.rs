@@ -117,8 +117,6 @@ fn ep_flag_square(position: &Position, from: Square, to: Square, placed: Piece) 
 
     let double_stepper_side = placed.side();
     let capturer_side = double_stepper_side.flip();
-    let capturer_variant = position.variant_of(capturer_side);
-    let double_stepper_variant = position.variant_of(double_stepper_side);
 
     // Tentative board: the victim is provisionally diminished, so that
     // `en_passant_capture` (which gates on the `-` marker) recognises it.
@@ -139,7 +137,7 @@ fn ep_flag_square(position: &Position, from: Square, to: Square, placed: Piece) 
     let legal = Square::all().any(|capturer_from| match position.piece_at(capturer_from) {
         Some(capturer) if capturer.is_foot_soldier() && capturer.belongs_to(capturer_side) => {
             en_passant_capture(
-                capturer_variant,
+                position.variants(),
                 capturer_side,
                 capturer_from,
                 skipped,
@@ -147,7 +145,7 @@ fn ep_flag_square(position: &Position, from: Square, to: Square, placed: Piece) 
             ) == Some(landing)
                 && move_is_safe(
                     capturer_side,
-                    double_stepper_variant,
+                    position.variants(),
                     Some(capturer_from),
                     skipped,
                     capturer,

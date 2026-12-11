@@ -42,7 +42,7 @@ pub fn recompose(position: &Position) -> Result<Position, CanonicalizeError> {
             continue;
         };
 
-        let checked = in_check(side, position.variant_of(side.flip()), piece_at);
+        let checked = in_check(side, position.variants(), piece_at);
 
         // Rewrite only the state prefix, preserving letter, side, the terminal
         // `^` and the native/derived flag.

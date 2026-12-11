@@ -21,27 +21,32 @@
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
-use crate::domain::variant::Variant;
+use crate::domain::variant::{Variant, VariantAssignment};
 use crate::movement::forward;
+use crate::movement::kind::Kind;
 
-/// If side `side`'s foot-soldier move `from -> to` (variant `variant`) is a legal
-/// en-passant capture, returns the square of the **captured** foot-soldier
-/// (distinct from `to`); otherwise `None`.
+/// If side `side`'s foot-soldier move `from -> to` is a legal en-passant
+/// capture in the pairing `variants`, returns the square of the **captured**
+/// foot-soldier (distinct from `to`); otherwise `None`.
 ///
 /// Conditions checked: `from` indeed carries a foot-soldier of `side`; `to` is
-/// the skipped (empty) square; the geometry matches the capturer's mechanism; and
-/// the square behind `to` carries a **diminished enemy** foot-soldier.
+/// the skipped (empty) square; the geometry matches the capturer's mechanism —
+/// that of `side`'s own variant; and the square behind `to` carries a
+/// **diminished enemy** foot-soldier. Capturer and victim are foot-soldiers by
+/// what the pairing says they are ([`Kind::of_piece`]), not by their letter: a
+/// token its variant's table does not list captures nothing and is no victim.
 #[must_use]
 pub fn en_passant_capture(
-    variant: Variant,
+    variants: VariantAssignment,
     side: Side,
     from: Square,
     to: Square,
     piece_at: impl Fn(Square) -> Option<Piece>,
 ) -> Option<Square> {
+    let is_foot_soldier = |piece: Piece| Kind::of_piece(piece, variants) == Some(Kind::FootSoldier);
     // The capturer must be a foot-soldier of `side`.
     match piece_at(from) {
-        Some(mover) if mover.is_foot_soldier() && mover.belongs_to(side) => {}
+        Some(mover) if is_foot_soldier(mover) && mover.belongs_to(side) => {}
         _ => return None,
     }
     // The capture occurs on the skipped square, which is empty.
@@ -49,7 +54,7 @@ pub fn en_passant_capture(
         return None;
     }
     // Geometry specific to the capturer's mechanism.
-    let geometry_ok = match variant {
+    let geometry_ok = match variants.variant_of(side) {
         // The ōgi Fu never captures en passant.
         Variant::Ogi => false,
         // Pawn: one diagonal forward step.
@@ -73,7 +78,7 @@ pub fn en_passant_capture(
     match piece_at(captured) {
         Some(victim)
             if victim.belongs_to(side.flip())
-                && victim.is_foot_soldier()
+                && is_foot_soldier(victim)
                 && victim.is_diminished() =>
         {
             Some(captured)
@@ -110,8 +115,15 @@ mod tests {
     use crate::domain::piece::Piece;
     use crate::domain::side::Side;
     use crate::domain::square::Square;
-    use crate::domain::variant::Variant;
+    use crate::domain::variant::{Variant, VariantAssignment};
     use sashite_epin::Identifier as Epin;
+
+    const CHESS: VariantAssignment = VariantAssignment::mirror(Variant::Chess);
+    const XIONGQI: VariantAssignment = VariantAssignment::mirror(Variant::Xiongqi);
+    const CHESS_OGI: VariantAssignment = VariantAssignment::new(Variant::Chess, Variant::Ogi);
+    const OGI_CHESS: VariantAssignment = VariantAssignment::new(Variant::Ogi, Variant::Chess);
+    const XIONGQI_CHESS: VariantAssignment =
+        VariantAssignment::new(Variant::Xiongqi, Variant::Chess);
 
     fn sq(s: &str) -> Square {
         Square::parse(s).expect("valid square")
@@ -135,7 +147,7 @@ mod tests {
         // White pawn e5; black pawn d5 having just played d7->d5 (`-p`).
         let b = board(&[("e5", "P"), ("d5", "-p")]);
         assert_eq!(
-            en_passant_capture(Variant::Chess, Side::First, sq("e5"), sq("d6"), &b),
+            en_passant_capture(CHESS, Side::First, sq("e5"), sq("d6"), &b),
             Some(sq("d5"))
         );
     }
@@ -145,7 +157,7 @@ mod tests {
         // The black pawn is not diminished: no en-passant right.
         let b = board(&[("e5", "P"), ("d5", "p")]);
         assert_eq!(
-            en_passant_capture(Variant::Chess, Side::First, sq("e5"), sq("d6"), &b),
+            en_passant_capture(CHESS, Side::First, sq("e5"), sq("d6"), &b),
             None
         );
     }
@@ -155,7 +167,7 @@ mod tests {
         // d6 occupied -> this would be an ordinary capture, not en passant.
         let b = board(&[("e5", "P"), ("d5", "-p"), ("d6", "n")]);
         assert_eq!(
-            en_passant_capture(Variant::Chess, Side::First, sq("e5"), sq("d6"), &b),
+            en_passant_capture(CHESS, Side::First, sq("e5"), sq("d6"), &b),
             None
         );
     }
@@ -165,13 +177,13 @@ mod tests {
         // Red soldier g6; black soldier f5 having played f7->f5 (`-s`), skipped square f6.
         let b = board(&[("g6", "S"), ("f5", "-s")]);
         assert_eq!(
-            en_passant_capture(Variant::Xiongqi, Side::First, sq("g6"), sq("f6"), &b),
+            en_passant_capture(XIONGQI, Side::First, sq("g6"), sq("f6"), &b),
             Some(sq("f5"))
         );
         // From the other adjacent file (e6): same victim.
         let b2 = board(&[("e6", "S"), ("f5", "-s")]);
         assert_eq!(
-            en_passant_capture(Variant::Xiongqi, Side::First, sq("e6"), sq("f6"), &b2),
+            en_passant_capture(XIONGQI, Side::First, sq("e6"), sq("f6"), &b2),
             Some(sq("f5"))
         );
     }
@@ -181,7 +193,7 @@ mod tests {
         // White chess pawn e5 takes a diminished black ōgi Fu d5 (`-f`).
         let b = board(&[("e5", "P"), ("d5", "-f")]);
         assert_eq!(
-            en_passant_capture(Variant::Chess, Side::First, sq("e5"), sq("d6"), &b),
+            en_passant_capture(CHESS_OGI, Side::First, sq("e5"), sq("d6"), &b),
             Some(sq("d5"))
         );
     }
@@ -191,7 +203,7 @@ mod tests {
         // Red xiongqi soldier g6 takes a diminished black chess pawn f5 (`-p`).
         let b = board(&[("g6", "S"), ("f5", "-p")]);
         assert_eq!(
-            en_passant_capture(Variant::Xiongqi, Side::First, sq("g6"), sq("f6"), &b),
+            en_passant_capture(XIONGQI_CHESS, Side::First, sq("g6"), sq("f6"), &b),
             Some(sq("f5"))
         );
     }
@@ -204,7 +216,7 @@ mod tests {
         // river (ranks 5+); the same geometry past the river is accepted.
         let b = board(&[("g3", "S"), ("f2", "-p")]);
         assert_eq!(
-            en_passant_capture(Variant::Xiongqi, Side::First, sq("g3"), sq("f3"), &b),
+            en_passant_capture(XIONGQI_CHESS, Side::First, sq("g3"), sq("f3"), &b),
             None
         );
     }
@@ -214,7 +226,7 @@ mod tests {
         // Same geometric configuration as a Pawn capture: refused in ōgi.
         let b = board(&[("e5", "F"), ("d5", "-p")]);
         assert_eq!(
-            en_passant_capture(Variant::Ogi, Side::First, sq("e5"), sq("d6"), &b),
+            en_passant_capture(OGI_CHESS, Side::First, sq("e5"), sq("d6"), &b),
             None
         );
     }
@@ -224,7 +236,7 @@ mod tests {
         // A Rook on e5 does not capture en passant, whatever the geometry.
         let b = board(&[("e5", "R"), ("d5", "-p")]);
         assert_eq!(
-            en_passant_capture(Variant::Chess, Side::First, sq("e5"), sq("d6"), &b),
+            en_passant_capture(CHESS, Side::First, sq("e5"), sq("d6"), &b),
             None
         );
     }
@@ -234,8 +246,37 @@ mod tests {
         // Symmetry: black pawn d4 takes a white pawn e4 (`-P`) on square e3.
         let b = board(&[("d4", "p"), ("e4", "-P")]);
         assert_eq!(
-            en_passant_capture(Variant::Chess, Side::Second, sq("d4"), sq("e3"), &b),
+            en_passant_capture(CHESS, Side::Second, sq("d4"), sq("e3"), &b),
             Some(sq("e4"))
+        );
+    }
+
+    #[test]
+    fn a_token_its_variant_does_not_list_neither_captures_nor_is_captured() {
+        // A foreign token — the derivation marker between two different
+        // variants — is no Pawn, whatever its letter; nor is a letter of the
+        // other camp's vocabulary.
+        for capturer in ["P'", "F", "S"] {
+            let squares = [("e5", capturer), ("d5", "-f")];
+            assert_eq!(
+                en_passant_capture(CHESS_OGI, Side::First, sq("e5"), sq("d6"), board(&squares)),
+                None,
+                "{capturer}"
+            );
+        }
+        for victim in ["-f'", "-p", "-s"] {
+            let squares = [("e5", "P"), ("d5", victim)];
+            assert_eq!(
+                en_passant_capture(CHESS_OGI, Side::First, sq("e5"), sq("d6"), board(&squares)),
+                None,
+                "{victim}"
+            );
+        }
+        // Between two variants of one style the marker is silent.
+        let b = board(&[("e5", "P'"), ("d5", "-p'")]);
+        assert_eq!(
+            en_passant_capture(CHESS, Side::First, sq("e5"), sq("d6"), &b),
+            Some(sq("d5"))
         );
     }
 }

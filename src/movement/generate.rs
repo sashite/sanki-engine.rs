@@ -1,8 +1,9 @@
 //! Generation of **pseudo-legal moves** — the "movement" counterpart of
 //! [`crate::movement::attack`].
 //!
-//! `pseudo_legal_destinations` returns the destination squares geometrically
-//! reachable by a piece, accounting for blocking and captures, **but without**
+//! [`piece_destinations`] returns the destination squares geometrically
+//! reachable by a piece of a position — what the piece is being read from the
+//! pairing ([`Kind::of_piece`]) — accounting for blocking and captures, **but without**
 //! the higher-order legality constraints: self-check, mandatory promotion, en
 //! passant and drops are left to `legality`.
 //!
@@ -18,17 +19,50 @@
 //! - the **foot-soldier** advances and captures differently (and benefits from
 //!   the double step).
 
+use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
-use crate::domain::variant::Variant;
+use crate::domain::variant::{Variant, VariantAssignment};
+use crate::movement::kind::Kind;
 use crate::movement::{foot_soldier, gold_directions, leaper, slider, stepper, Occupancy};
 
-/// Pseudo-legal destination squares of a piece of type `kind_letter` (canonical
-/// uppercase letter), of side `side`, placed on `from`.
+/// Pseudo-legal destination squares of `piece`, placed on `from`, in a pairing.
 ///
-/// `enhanced` carries eligibility for the double step (the `+` marker,
-/// foot-soldiers). `occupant_side(s)` returns the side of the piece occupying
+/// What the piece is — the variant of its style, native or foreign — is read
+/// from `variants` ([`Kind::of_piece`]); it moves **for its own side** (the
+/// token's case decides its forward direction and who its enemies are),
+/// whichever style it has. A token its variant's table does not list has no
+/// destination. `occupant_side(s)` returns the side of the piece occupying
 /// `s`, or `None` if the square is empty.
+#[must_use]
+pub fn piece_destinations(
+    piece: Piece,
+    variants: VariantAssignment,
+    from: Square,
+    occupant_side: impl Fn(Square) -> Option<Side>,
+) -> Vec<Square> {
+    match Kind::of_piece(piece, variants) {
+        Some(kind) => destinations_of(
+            kind,
+            variants.variant_of_piece(piece),
+            piece.side(),
+            piece.is_enhanced(),
+            from,
+            occupant_side,
+        ),
+        None => Vec::new(),
+    }
+}
+
+/// Pseudo-legal destination squares of the **native** piece of `variant`
+/// written `kind_letter` (canonical uppercase letter), of side `side`, placed on
+/// `from` — the geometry of one entry of the variant's table ([`Kind::of`]).
+/// To move a piece of a position, use [`piece_destinations`].
+///
+/// A letter outside the variant's vocabulary has no destination. `enhanced`
+/// carries eligibility for the double step (the `+` marker, foot-soldiers).
+/// `occupant_side(s)` returns the side of the piece occupying `s`, or `None`
+/// if the square is empty.
 #[must_use]
 pub fn pseudo_legal_destinations(
     variant: Variant,
@@ -38,39 +72,54 @@ pub fn pseudo_legal_destinations(
     from: Square,
     occupant_side: impl Fn(Square) -> Option<Side>,
 ) -> Vec<Square> {
+    match Kind::of(variant, kind_letter) {
+        Some(kind) => destinations_of(kind, variant, side, enhanced, from, occupant_side),
+        // Outside the variant's vocabulary: no move.
+        None => Vec::new(),
+    }
+}
+
+/// The destinations of a piece of kind `kind`, `variant` being the variant of
+/// its style (which settles a foot-soldier's movement) and `side` its own.
+fn destinations_of(
+    kind: Kind,
+    variant: Variant,
+    side: Side,
+    enhanced: bool,
+    from: Square,
+    occupant_side: impl Fn(Square) -> Option<Side>,
+) -> Vec<Square> {
     let occ = |s: Square| Occupancy::of(occupant_side(s), side);
-    match kind_letter {
+    match kind {
         // King (chess/ōgi): one step in the eight directions, captures included.
-        'K' => stepper::destinations(from, &stepper::KING, true, occ),
+        Kind::King => stepper::destinations(from, &stepper::KING, true, occ),
         // General (xiongqi): orthogonal step toward empty + Chariot capture.
-        'G' => general(from, &occ),
+        Kind::General => general(from, &occ),
         // Queen (chess).
-        'Q' => slider::destinations(from, &slider::OCTILINEAR, occ),
+        Kind::Queen => slider::destinations(from, &slider::OCTILINEAR, occ),
         // Rook (chess/ōgi) / Chariot (xiongqi).
-        'R' => slider::destinations(from, &slider::ORTHOGONAL, occ),
+        Kind::Rook => slider::destinations(from, &slider::ORTHOGONAL, occ),
         // Bishop (chess/ōgi) / Bear (xiongqi).
-        'B' => slider::destinations(from, &slider::DIAGONAL, occ),
+        Kind::Bishop => slider::destinations(from, &slider::DIAGONAL, occ),
         // Knight.
-        'N' => leaper::destinations(from, &leaper::KNIGHT, occ),
+        Kind::Knight => leaper::destinations(from, &leaper::KNIGHT, occ),
         // Princess (ōgi): Bishop + Knight (geometrically disjoint patterns).
-        'I' => {
+        Kind::Princess => {
             let mut out = slider::destinations(from, &slider::DIAGONAL, occ);
             out.extend(leaper::destinations(from, &leaper::KNIGHT, occ));
             out
         }
         // Empress (xiongqi): Chariot + Knight (disjoint patterns).
-        'E' => {
+        Kind::Empress => {
             let mut out = slider::destinations(from, &slider::ORTHOGONAL, occ);
             out.extend(leaper::destinations(from, &leaper::KNIGHT, occ));
             out
         }
         // Tokin (ōgi): one step in the gold general's six directions, captures
         // included.
-        'T' => stepper::destinations(from, &gold_directions(side), true, occ),
+        Kind::Tokin => stepper::destinations(from, &gold_directions(side), true, occ),
         // Foot-soldiers: Pawn, Fu, Soldier.
-        'P' | 'F' | 'S' => foot_soldier::destinations(variant, side, from, enhanced, occ),
-        // Outside the vocabulary: no move.
-        _ => Vec::new(),
+        Kind::FootSoldier => foot_soldier::destinations(variant, side, from, enhanced, occ),
     }
 }
 
@@ -98,10 +147,12 @@ mod tests {
         clippy::indexing_slicing
     )]
 
-    use super::pseudo_legal_destinations as gen;
+    use super::{piece_destinations, pseudo_legal_destinations as gen};
+    use crate::domain::piece::Piece;
     use crate::domain::side::Side;
     use crate::domain::square::Square;
-    use crate::domain::variant::Variant;
+    use crate::domain::variant::{Variant, VariantAssignment};
+    use sashite_epin::Identifier as Epin;
 
     fn sq(s: &str) -> Square {
         Square::parse(s).expect("valid square")
@@ -291,5 +342,78 @@ mod tests {
     fn unknown_letter_no_move() {
         let d = gen(Variant::Chess, Side::First, 'Z', false, sq("e4"), empty);
         assert!(d.is_empty());
+    }
+
+    fn piece(token: &str) -> Piece {
+        Piece::new(Epin::parse(token).expect("valid EPIN token"))
+    }
+
+    #[test]
+    fn a_native_piece_moves_as_the_entry_of_its_own_sides_variant() {
+        // Chess (first) against ōgi (second): the same square, the same
+        // occupancy, each foot-soldier by its own camp's rule.
+        let pairing = VariantAssignment::new(Variant::Chess, Variant::Ogi);
+        let b = board(&[("d5", Side::Second), ("e5", Side::Second)]);
+        for (token, side, variant, letter, enhanced, from) in [
+            ("P", Side::First, Variant::Chess, 'P', false, "e4"),
+            ("+P", Side::First, Variant::Chess, 'P', true, "e2"),
+            ("N", Side::First, Variant::Chess, 'N', false, "e4"),
+            ("f", Side::Second, Variant::Ogi, 'F', false, "c6"),
+            ("i", Side::Second, Variant::Ogi, 'I', false, "c6"),
+            ("t", Side::Second, Variant::Ogi, 'T', false, "c6"),
+        ] {
+            assert_eq!(
+                piece_destinations(piece(token), pairing, sq(from), &b),
+                gen(variant, side, letter, enhanced, sq(from), &b),
+                "{token}"
+            );
+        }
+        // The Pawn takes on d5 and is blocked on e5; a Fu would take on e5.
+        assert_eq!(
+            got(piece_destinations(piece("P"), pairing, sq("e4"), &b)),
+            set(&["d5"])
+        );
+    }
+
+    #[test]
+    fn a_token_its_variant_does_not_list_has_no_move() {
+        let pairing = VariantAssignment::new(Variant::Chess, Variant::Ogi);
+        // A letter of the other camp's vocabulary; a foreign token, which no
+        // table of `sashite.sanki.kernel/1` lists.
+        for token in ["F", "I", "q", "F'", "R'", "P'", "f'", "r'", "K^'"] {
+            assert!(
+                piece_destinations(piece(token), pairing, sq("e4"), empty).is_empty(),
+                "{token}"
+            );
+        }
+        // A letter of the vocabulary under markers no rule produces on it.
+        for token in ["+Q", "-N", "B^", "K", "+K^", "R^", "+i", "t^", "k"] {
+            assert!(
+                piece_destinations(piece(token), pairing, sq("e4"), empty).is_empty(),
+                "{token}"
+            );
+        }
+        // The markers a rule does produce leave the piece what it is.
+        for (marked, plain) in [("+R", "R"), ("-R", "R"), ("-K^", "K^"), ("-P", "P")] {
+            assert_eq!(
+                piece_destinations(piece(marked), pairing, sq("e4"), empty),
+                piece_destinations(piece(plain), pairing, sq("e4"), empty),
+                "{marked}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_marker_is_silent_between_two_variants_of_one_style() {
+        // The Jade King of an ōgi composition moves as the King it spells.
+        let ogi = VariantAssignment::mirror(Variant::Ogi);
+        assert_eq!(
+            piece_destinations(piece("k^'"), ogi, sq("e5"), empty),
+            piece_destinations(piece("k^"), ogi, sq("e5"), empty)
+        );
+        assert_eq!(
+            piece_destinations(piece("k^'"), ogi, sq("e5"), empty).len(),
+            8
+        );
     }
 }

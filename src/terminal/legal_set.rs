@@ -61,11 +61,11 @@ use crate::domain::side::Side;
 use crate::domain::square::Square;
 use crate::domain::variant::{Variant, VariantAssignment};
 use crate::legality::castling::resolve_castling;
-use crate::legality::drops::drop_is_legal;
+use crate::legality::drops::{drop_is_legal, is_droppable};
 use crate::legality::en_passant::en_passant_capture;
 use crate::legality::self_check::move_is_safe;
 use crate::movement::forward;
-use crate::movement::generate::pseudo_legal_destinations;
+use crate::movement::generate::piece_destinations;
 
 /// True if side `side` has at least one legal move in the position described by
 /// `piece_at`, under the variant assignment `variants` and with `hand` for
@@ -146,7 +146,6 @@ fn has_move(
     exclude_uchifuzume: bool,
 ) -> bool {
     let own_variant = variants.variant_of(side);
-    let opponent_variant = variants.variant_of(side.flip());
     let occupant_side = |square: Square| piece_at(square).map(Piece::side);
 
     // 1. Board moves (and en passant) of each piece of the side.
@@ -168,23 +167,16 @@ fn has_move(
         // self-safe); defense in depth against crafted markers, keeping this
         // enumeration in agreement with `resolve` (deciders' confirmation,
         // 2026-07-19).
-        for to in pseudo_legal_destinations(
-            own_variant,
-            side,
-            piece.kind_letter(),
-            piece.is_enhanced(),
-            from,
-            occupant_side,
-        ) {
+        for to in piece_destinations(piece, variants, from, occupant_side) {
             let ep_captured = if piece.is_foot_soldier() && piece_at(to).is_none() {
-                en_passant_capture(own_variant, side, from, to, &piece_at)
+                en_passant_capture(variants, side, from, to, &piece_at)
             } else {
                 None
             };
             if !require_safe
                 || move_is_safe(
                     side,
-                    opponent_variant,
+                    variants,
                     Some(from),
                     to,
                     piece,
@@ -205,11 +197,11 @@ fn has_move(
                 let Some(to) = from.offset(df, dr) else {
                     continue;
                 };
-                if let Some(captured) = en_passant_capture(own_variant, side, from, to, &piece_at) {
+                if let Some(captured) = en_passant_capture(variants, side, from, to, &piece_at) {
                     if !require_safe
                         || move_is_safe(
                             side,
-                            opponent_variant,
+                            variants,
                             Some(from),
                             to,
                             piece,
@@ -232,16 +224,7 @@ fn has_move(
         if let Some(king_from) = Square::new(KING_FILE, rank) {
             for to_file in [KINGSIDE_FILE, QUEENSIDE_FILE] {
                 if let Some(king_to) = Square::new(to_file, rank) {
-                    if resolve_castling(
-                        side,
-                        own_variant,
-                        opponent_variant,
-                        king_from,
-                        king_to,
-                        &piece_at,
-                    )
-                    .is_some()
-                    {
+                    if resolve_castling(side, variants, king_from, king_to, &piece_at).is_some() {
                         return true;
                     }
                 }
@@ -263,13 +246,16 @@ fn has_move(
         if !dropped.belongs_to(side) {
             continue; // defense in depth: callers must already pass side's own hand
         }
+        if !is_droppable(dropped, variants) {
+            continue; // a token the table does not list in the hand: as `resolve`
+        }
         for to in Square::all() {
             if piece_at(to).is_some() {
                 continue;
             }
             if drop_is_legal(dropped, to, &piece_at).is_ok()
                 && (!require_safe
-                    || move_is_safe(side, opponent_variant, None, to, dropped, None, &piece_at))
+                    || move_is_safe(side, variants, None, to, dropped, None, &piece_at))
                 && !(exclude_uchifuzume && {
                     // Dynamic dispatch on purpose: it closes the otherwise
                     // unbounded monomorphization cycle `has_move` →

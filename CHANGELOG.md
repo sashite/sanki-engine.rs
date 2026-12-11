@@ -4,6 +4,97 @@ All notable changes to this crate are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+First step towards `sashite.sanki.kernel/2` (*Kernel — Sanki*, revision of
+10 December 2026): **what a piece is**. No rule of `kernel/1` changes — the
+three GGN documents, the conformance vectors and the perft counts are
+reproduced byte for byte — but the engine no longer reads a piece's movement
+from its letter alone, and several public signatures change accordingly.
+
+A piece is identified as its QPI identifies it (*Kernel — Sanki* §I.2): by the
+variant of its **style**, its letter, its markers, and whether it is *native*
+(standing in the camp of the player who has that style) or *foreign* (a token
+bearing the derivation marker, between two different variants — a piece of the
+other player's style). Between two variants of one style the marker selects
+nothing (the Jade King `k^'` of an ōgi composition). `kernel/1` produces no
+foreign piece and its tables list none; `kernel/2` will list one, the
+Prisoner.
+
+### Added
+
+- **`VariantAssignment::variant_of_piece`**, with `style_side_of` and
+  `is_foreign` — the variant of a piece's style, and the side of the player who
+  has it. `VariantAssignment::mirror(variant)` builds a same-variant pairing.
+- **`movement::kind::Kind`** — the movement class of a piece: `Kind::of` for a
+  native piece of a variant, `Kind::of_foreign` for a foreign one (none under
+  `kernel/1`), `Kind::lists` for the markers a table lists it under,
+  `Kind::of_piece` for a token of a pairing, read whole. The generator, the
+  attack relation, castling, en passant and the drops all go by it, so that
+  they cannot disagree on what a token is.
+- **`movement::generate::piece_destinations(piece, variants, …)`** — the
+  pseudo-legal destinations of a piece of a position. `pseudo_legal_destinations`
+  remains the geometry of one native entry of a variant's table.
+- **`ggn::qpi_in(piece, variants)`** — the QPI of a piece in a pairing, native
+  or derived (`c:F`, `C:f`; QPI §5). GGN condition and table lookups use it.
+- **`Piece::is_derived`**.
+- **`legality::drops::is_droppable(piece, variants)`** — whether a held token
+  is one its variant's table lists in the hand.
+- A differential test on tokens no rule produces
+  (`ggn_matches_the_engine_on_tokens_no_rule_produces`): derivation markers,
+  letters of another vocabulary and markers no rule produces, scattered over
+  the boards and the hands of random positions of the nine pairings; the
+  engine's legal set and attack relation are those of the documents on every
+  one.
+
+### Changed
+
+- **Breaking.** `movement::attack::{is_attacked, attackers_of, attacks_from}`,
+  `legality::check::in_check` and `legality::self_check::move_is_safe` take the
+  pairing (`VariantAssignment`) where they took one side's `Variant`: each
+  piece is read under the variant of its own style. For a same-variant call,
+  pass `VariantAssignment::mirror(variant)`.
+- **Breaking.** `legality::castling::resolve_castling` and
+  `legality::en_passant::en_passant_capture` take the pairing in place of the
+  variant arguments (`resolve_castling` loses one parameter: the mover's
+  variant is the pairing's for its side).
+- **Breaking.** `ggn::{possible_destinations, possible_drops, attacked}` take a
+  resolver `Fn(Variant) -> &GgnDocument` in place of one document: a piece is
+  read in the document of the variant of its style, so that one side's pieces
+  may be read in two documents.
+- **The vocabulary is strict.** A token its variant's table does not list has
+  no movement and no attack, castles with nothing, neither captures nor is
+  captured en passant, and is not dropped. That is: a letter outside the
+  variant's vocabulary; a foreign token; a letter of the vocabulary under
+  markers no rule produces on that piece (`+Q`, `N^`, a royal without its
+  `^`) — `Kind::lists`; and, in a hand, anything but a plain token of a
+  droppable letter (`+F`, a Tokin) — `legality::drops::is_droppable`. Both
+  predicates are checked, token by token, against the keys and the `*` sources
+  of the three GGN documents. Before, the generator and the attack relation
+  resolved a letter without asking which variant it belonged to, nor under
+  which markers. No position reached by play under `kernel/1` is affected,
+  and — the derived token aside, on which it is silent outside the Jade
+  King — *Puzzle Specification — Sanki* already refuses such tokens in a
+  Composition (static legality, check 3).
+- A royal marked in check (`-K^`) does not castle, attacked or not: the
+  documents list castling under the royal's plain key only. On a canonical
+  position the marker and the attack say the same thing.
+
+### Fixed
+
+- `engine::legal_moves` listed a drop once per held **token** of its letter: a
+  hand holding a bare token and one bearing the derivation marker (`FF'`,
+  which no rule produces) listed each drop twice. A drop is named by its
+  piece, and is now listed once.
+
+### Not changed by this step
+
+The rules that are rebuilt with their variant in the next steps still read a
+letter with its side's variant, never the pairing: promotion, the drop
+restrictions, capture mutation, the move-limit counter, the canonical state
+markers and the dead-position predicates. Nifu, in particular, still counts
+a Fu by its letter.
+
 ## [0.12.1] — 2026-09-28
 
 ### Added

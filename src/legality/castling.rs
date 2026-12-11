@@ -34,8 +34,9 @@
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
-use crate::domain::variant::Variant;
+use crate::domain::variant::{Variant, VariantAssignment};
 use crate::movement::attack::is_attacked;
+use crate::movement::kind::Kind;
 
 /// King's origin file (file `e`).
 const KING_FILE: u8 = 4;
@@ -67,14 +68,18 @@ pub struct CastlingMove {
 /// If `king_from -> king_to` is a **legal** castling for side `side`, returns its
 /// effect (the royal's and Rook's moves); otherwise `None`.
 ///
-/// `variant` is the mover's variant (it decides which royal letter castles:
-/// `K` in chess and ōgi, `G` in xiongqi); `opponent_variant` is the opponent's
-/// variant, whose pieces may attack the royal's path.
+/// `variants` is the pairing's assignment. The royal and the Rook are read by
+/// what it says they are ([`Kind::of_piece`]): the royal that castles is the
+/// mover's own variant's — the King `K` in chess and ōgi, the General `G` in
+/// xiongqi — and a token its variant's table does not list (a foreign one,
+/// between two different variants) neither castles nor is a castling partner.
+/// The royal castles from its plain state: marked in check (`-`), it does
+/// not. The opponent's pieces attack the royal's path each by the variant of
+/// its style.
 #[must_use]
 pub fn resolve_castling(
     side: Side,
-    variant: Variant,
-    opponent_variant: Variant,
+    variants: VariantAssignment,
     king_from: Square,
     king_to: Square,
     piece_at: impl Fn(Square) -> Option<Piece>,
@@ -87,7 +92,15 @@ pub fn resolve_castling(
         return None;
     }
     let king = piece_at(king_from)?;
-    if king.kind_letter() != royal_letter(variant) || !king.belongs_to(side) {
+    if !matches!(
+        Kind::of_piece(king, variants),
+        Some(Kind::King | Kind::General)
+    ) || !king.belongs_to(side)
+        // A royal marked in check (`-`) does not castle: the tables list
+        // castling under the royal's plain key only. On a canonical position
+        // the marker and the attack below say the same thing.
+        || king.is_diminished()
+    {
         return None;
     }
 
@@ -107,7 +120,10 @@ pub fn resolve_castling(
 
     // Conditions 1‑2 (Rook part): a Rook of the right side carrying `+R`.
     let rook = piece_at(rook_from)?;
-    if rook.kind_letter() != 'R' || !rook.belongs_to(side) || !rook.is_enhanced() {
+    if Kind::of_piece(rook, variants) != Some(Kind::Rook)
+        || !rook.belongs_to(side)
+        || !rook.is_enhanced()
+    {
         return None;
     }
 
@@ -121,12 +137,7 @@ pub fn resolve_castling(
     // Conditions 4‑6: no square on the King's path is attacked.
     let opponent = side.flip();
     for &file in path {
-        if is_attacked(
-            Square::new(file, rank)?,
-            opponent,
-            opponent_variant,
-            &piece_at,
-        ) {
+        if is_attacked(Square::new(file, rank)?, opponent, variants, &piece_at) {
             return None;
         }
     }
@@ -171,7 +182,7 @@ mod tests {
     use crate::domain::piece::Piece;
     use crate::domain::side::Side;
     use crate::domain::square::Square;
-    use crate::domain::variant::Variant;
+    use crate::domain::variant::{Variant, VariantAssignment};
     use sashite_epin::Identifier as Epin;
 
     fn sq(s: &str) -> Square {
@@ -194,8 +205,7 @@ mod tests {
     fn castle(king_to: &str, b: impl Fn(Square) -> Option<Piece>) -> Option<CastlingMove> {
         resolve_castling(
             Side::First,
-            Variant::Chess,
-            Variant::Chess,
+            VariantAssignment::new(Variant::Chess, Variant::Chess),
             sq("e1"),
             sq(king_to),
             b,
@@ -288,8 +298,7 @@ mod tests {
         assert_eq!(
             resolve_castling(
                 Side::Second,
-                Variant::Chess,
-                Variant::Chess,
+                VariantAssignment::new(Variant::Chess, Variant::Chess),
                 sq("e8"),
                 sq("g8"),
                 &b
@@ -311,8 +320,7 @@ mod tests {
         assert_eq!(
             resolve_castling(
                 Side::First,
-                Variant::Chess,
-                Variant::Xiongqi,
+                VariantAssignment::new(Variant::Chess, Variant::Xiongqi),
                 sq("e1"),
                 sq("g1"),
                 &b
@@ -328,8 +336,7 @@ mod tests {
         assert_eq!(
             resolve_castling(
                 Side::First,
-                Variant::Ogi,
-                Variant::Ogi,
+                VariantAssignment::new(Variant::Ogi, Variant::Ogi),
                 sq("e1"),
                 sq("g1"),
                 &b
@@ -350,8 +357,7 @@ mod tests {
         assert_eq!(
             resolve_castling(
                 Side::First,
-                Variant::Xiongqi,
-                Variant::Xiongqi,
+                VariantAssignment::new(Variant::Xiongqi, Variant::Xiongqi),
                 sq("e1"),
                 sq("c1"),
                 &b
@@ -373,8 +379,7 @@ mod tests {
         assert_eq!(
             resolve_castling(
                 Side::First,
-                Variant::Chess,
-                Variant::Chess,
+                VariantAssignment::new(Variant::Chess, Variant::Chess),
                 sq("e1"),
                 sq("g1"),
                 &b
@@ -392,8 +397,7 @@ mod tests {
         assert_eq!(
             resolve_castling(
                 Side::First,
-                Variant::Xiongqi,
-                Variant::Xiongqi,
+                VariantAssignment::new(Variant::Xiongqi, Variant::Xiongqi),
                 sq("e1"),
                 sq("g1"),
                 &b
@@ -410,8 +414,7 @@ mod tests {
         assert_eq!(
             resolve_castling(
                 Side::First,
-                Variant::Xiongqi,
-                Variant::Xiongqi,
+                VariantAssignment::new(Variant::Xiongqi, Variant::Xiongqi),
                 sq("e1"),
                 sq("g1"),
                 &b
@@ -425,15 +428,15 @@ mod tests {
     // Every test above pairs the castling side with an opponent of the SAME
     // variant (chess/chess, ōgi/ōgi, xiongqi/xiongqi), except
     // `cross_variant_flying_general_blocks`. Conditions 4-6 call `is_attacked`
-    // with the *opponent's* variant (`opponent_variant`, not the castling
-    // side's own `variant`), specifically so each variant's own attack
-    // patterns (xiongqi's Chariot-range General, ōgi's straight-capturing Fu)
-    // are honored when the two sides play different games. A same-variant
-    // suite can never exercise that distinction: swapping `variant` and
-    // `opponent_variant` would be invisible to it. The four tests below each
-    // pair a castling side with a genuinely different opponent variant, and
-    // each hinges on an attack pattern the opponent's variant does not share
-    // with the mover's.
+    // with the pairing, under which each opponent piece attacks by the
+    // variant of its own style (not the castling side's), specifically so
+    // each variant's own attack patterns (xiongqi's Chariot-range General,
+    // ōgi's straight-capturing Fu) are honored when the two sides play
+    // different games. A same-variant suite can never exercise that
+    // distinction: reading the opponent's pieces by the mover's variant would
+    // be invisible to it. The four tests below each pair a castling side with
+    // a genuinely different opponent variant, and each hinges on an attack
+    // pattern the opponent's variant does not share with the mover's.
 
     #[test]
     fn cross_variant_ogi_king_blocked_by_flying_general_on_transit_square() {
@@ -450,8 +453,7 @@ mod tests {
         assert_eq!(
             resolve_castling(
                 Side::First,
-                Variant::Ogi,
-                Variant::Xiongqi,
+                VariantAssignment::new(Variant::Ogi, Variant::Xiongqi),
                 sq("e1"),
                 sq("g1"),
                 &b
@@ -476,8 +478,7 @@ mod tests {
         assert_eq!(
             resolve_castling(
                 Side::First,
-                Variant::Chess,
-                Variant::Ogi,
+                VariantAssignment::new(Variant::Chess, Variant::Ogi),
                 sq("e1"),
                 sq("c1"),
                 &b
@@ -499,8 +500,7 @@ mod tests {
         assert_eq!(
             resolve_castling(
                 Side::First,
-                Variant::Xiongqi,
-                Variant::Chess,
+                VariantAssignment::new(Variant::Xiongqi, Variant::Chess),
                 sq("e1"),
                 sq("g1"),
                 &b
@@ -526,12 +526,53 @@ mod tests {
         let b = board(&[("e1", "K^"), ("h1", "+R"), ("h2", "f")]);
         assert!(resolve_castling(
             Side::First,
-            Variant::Chess,
-            Variant::Ogi,
+            VariantAssignment::new(Variant::Chess, Variant::Ogi),
             sq("e1"),
             sq("g1"),
             &b
         )
         .is_some());
+    }
+
+    #[test]
+    fn a_foreign_token_neither_castles_nor_is_a_castling_partner() {
+        // Chess (first) against ōgi (second): between two different variants a
+        // token bearing the derivation marker is a piece of the other style,
+        // which no table lists — neither a King nor a Rook, whatever it spells.
+        let pairing = VariantAssignment::new(Variant::Chess, Variant::Ogi);
+        let native = board(&[("e1", "K^"), ("h1", "+R")]);
+        assert!(resolve_castling(Side::First, pairing, sq("e1"), sq("g1"), &native).is_some());
+        let foreign_rook = board(&[("e1", "K^"), ("h1", "+R'")]);
+        assert!(
+            resolve_castling(Side::First, pairing, sq("e1"), sq("g1"), &foreign_rook).is_none()
+        );
+        let foreign_king = board(&[("e1", "K^'"), ("h1", "+R")]);
+        assert!(
+            resolve_castling(Side::First, pairing, sq("e1"), sq("g1"), &foreign_king).is_none()
+        );
+
+        // Between two variants of one style the marker is silent: the Jade
+        // King of an ōgi composition castles as the King it spells.
+        let ogi = VariantAssignment::mirror(Variant::Ogi);
+        let jade = board(&[("e8", "k^'"), ("h8", "+r")]);
+        assert!(resolve_castling(Side::Second, ogi, sq("e8"), sq("g8"), &jade).is_some());
+    }
+
+    #[test]
+    fn a_token_whose_markers_no_table_lists_does_not_castle() {
+        let chess = VariantAssignment::mirror(Variant::Chess);
+        let castles = |king: &'static str, rook: &'static str| {
+            let squares = [("e1", king), ("h1", rook)];
+            resolve_castling(Side::First, chess, sq("e1"), sq("g1"), board(&squares)).is_some()
+        };
+        assert!(castles("K^", "+R"));
+        // A royal without its terminal marker, or enhanced, is no King; a
+        // Rook bearing the terminal marker is no Rook.
+        assert!(!castles("K", "+R"));
+        assert!(!castles("+K^", "+R"));
+        assert!(!castles("K^", "+R^"));
+        // A royal marked in check does not castle, attacked or not: castling
+        // is listed under its plain key only.
+        assert!(!castles("-K^", "+R"));
     }
 }

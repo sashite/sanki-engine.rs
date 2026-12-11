@@ -11,7 +11,7 @@
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
-use crate::domain::variant::Variant;
+use crate::domain::variant::VariantAssignment;
 use crate::movement::attack::is_attacked;
 
 /// Locates the square of side `side`'s royal, if it is present on the board.
@@ -32,7 +32,8 @@ pub fn royal_square(side: Side, piece_at: impl Fn(Square) -> Option<Piece>) -> O
 /// True if side `side`'s royal is in check: its square is attacked by at least
 /// one enemy piece.
 ///
-/// `opponent_variant` is the opposing side's (the attacker's) variant. With no
+/// `variants` is the pairing's assignment: each attacker attacks by the variant
+/// of its style (see [`crate::movement::attack`]). With no
 /// royal for `side`, returns `false`: there is no royal to put in check. Callers
 /// that must distinguish this case (malformed position) use [`royal_square`]
 /// first.
@@ -40,11 +41,11 @@ pub fn royal_square(side: Side, piece_at: impl Fn(Square) -> Option<Piece>) -> O
 #[must_use]
 pub fn in_check(
     side: Side,
-    opponent_variant: Variant,
+    variants: VariantAssignment,
     piece_at: impl Fn(Square) -> Option<Piece>,
 ) -> bool {
     match royal_square(side, &piece_at) {
-        Some(royal) => is_attacked(royal, side.flip(), opponent_variant, &piece_at),
+        Some(royal) => is_attacked(royal, side.flip(), variants, &piece_at),
         None => false,
     }
 }
@@ -62,8 +63,12 @@ mod tests {
     use crate::domain::piece::Piece;
     use crate::domain::side::Side;
     use crate::domain::square::Square;
-    use crate::domain::variant::Variant;
+    use crate::domain::variant::{Variant, VariantAssignment};
     use sashite_epin::Identifier as Epin;
+
+    /// The same-variant pairings these tests are played in.
+    const CHESS: VariantAssignment = VariantAssignment::mirror(Variant::Chess);
+    const XIONGQI: VariantAssignment = VariantAssignment::mirror(Variant::Xiongqi);
 
     fn sq(s: &str) -> Square {
         Square::parse(s).expect("valid square")
@@ -94,44 +99,44 @@ mod tests {
         let b = board(&[("e1", "K^")]);
         assert_eq!(royal_square(Side::Second, &b), None);
         // No royal -> not in check.
-        assert!(!in_check(Side::Second, Variant::Chess, &b));
+        assert!(!in_check(Side::Second, CHESS, &b));
     }
 
     #[test]
     fn check_by_rook_on_open_line() {
         let b = board(&[("e1", "K^"), ("e8", "r")]);
-        assert!(in_check(Side::First, Variant::Chess, &b));
+        assert!(in_check(Side::First, CHESS, &b));
         // Interposition: the check disappears.
         let b2 = board(&[("e1", "K^"), ("e8", "r"), ("e4", "P")]);
-        assert!(!in_check(Side::First, Variant::Chess, &b2));
+        assert!(!in_check(Side::First, CHESS, &b2));
     }
 
     #[test]
     fn check_by_knight() {
         let b = board(&[("e1", "K^"), ("f3", "n")]);
-        assert!(in_check(Side::First, Variant::Chess, &b));
+        assert!(in_check(Side::First, CHESS, &b));
     }
 
     #[test]
     fn check_by_pawn_diagonally() {
         // Enemy pawn (Second) on d2: it attacks c1 and e1 (forward = -rank).
         let b = board(&[("e1", "K^"), ("d2", "p")]);
-        assert!(in_check(Side::First, Variant::Chess, &b));
+        assert!(in_check(Side::First, CHESS, &b));
         // An enemy pawn straight ahead (e2) does NOT give check (diagonal capture).
         let b2 = board(&[("e1", "K^"), ("e2", "p")]);
-        assert!(!in_check(Side::First, Variant::Chess, &b2));
+        assert!(!in_check(Side::First, CHESS, &b2));
     }
 
     #[test]
     fn flying_general_xiongqi() {
         // Two Generals on the open e-file: mutual check at Chariot range.
         let b = board(&[("e1", "G^"), ("e8", "g^")]);
-        assert!(in_check(Side::First, Variant::Xiongqi, &b));
-        assert!(in_check(Side::Second, Variant::Xiongqi, &b));
+        assert!(in_check(Side::First, XIONGQI, &b));
+        assert!(in_check(Side::Second, XIONGQI, &b));
         // An interposed piece cuts the line. We pick a Knight: it blocks the
         // slide without itself threatening the file (a Rook, by contrast, would
         // give check from e5).
         let b2 = board(&[("e1", "G^"), ("e8", "g^"), ("e5", "n")]);
-        assert!(!in_check(Side::First, Variant::Xiongqi, &b2));
+        assert!(!in_check(Side::First, XIONGQI, &b2));
     }
 }

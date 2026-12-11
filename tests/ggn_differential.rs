@@ -35,6 +35,9 @@ use sashite_sanki_engine::position::Position;
 
 const GAMES_PER_PAIRING: u64 = 40;
 const MAX_PLIES: usize = 200;
+/// Games per pairing replayed with disguised tokens (see
+/// `ggn_matches_the_engine_on_tokens_no_rule_produces`).
+const DISGUISED_GAMES_PER_PAIRING: u64 = 4;
 
 /// The two home ranks of a variant, as FEEN fragments (rank 8 first for the
 /// second player, rank 1 last for the first player).
@@ -121,7 +124,7 @@ fn last_rank(side: Side) -> u8 {
 
 /// Every move the GGN document makes possible for the side to move, as
 /// concrete `Move`s (promotions expanded per actor where the variant names one).
-fn ggn_candidates(doc: &GgnDocument, position: &Position) -> Vec<Move> {
+fn ggn_candidates(docs: &[(Variant, GgnDocument)], position: &Position) -> Vec<Move> {
     let side = position.active_side();
     let variant = position.active_variant();
     let variants = position.variants();
@@ -134,7 +137,8 @@ fn ggn_candidates(doc: &GgnDocument, position: &Position) -> Vec<Move> {
         if !piece.belongs_to(side) {
             continue;
         }
-        for to in ggn::possible_destinations(doc, piece, variants, from, piece_at) {
+        for to in ggn::possible_destinations(|v| doc_for(docs, v), piece, variants, from, piece_at)
+        {
             let promotes = piece.is_foot_soldier()
                 && to.rank() == last_rank(side)
                 && !promotion_actors(variant).is_empty();
@@ -159,7 +163,7 @@ fn ggn_candidates(doc: &GgnDocument, position: &Position) -> Vec<Move> {
         if count == 0 || !piece.belongs_to(side) {
             continue;
         }
-        for to in ggn::possible_drops(doc, piece, variants, piece_at) {
+        for to in ggn::possible_drops(|v| doc_for(docs, v), piece, variants, piece_at) {
             out.push(Move::Drop {
                 piece: ActorName::parse(drop_name(piece.kind_letter())).unwrap(),
                 to,
@@ -187,7 +191,6 @@ fn check_position(docs: &[(Variant, GgnDocument)], position: &Position, feen: &s
     let side = position.active_side();
     let variant = position.active_variant();
     let variants = position.variants();
-    let doc = &docs.iter().find(|(v, _)| *v == variant).unwrap().1;
 
     // 1. Pseudo-legal layer.
     let legal_moves = engine::legal_moves(position);
@@ -208,7 +211,7 @@ fn check_position(docs: &[(Variant, GgnDocument)], position: &Position, feen: &s
     }
     let legal: BTreeSet<Key> = legal_moves.iter().map(|m| key(m, variant)).collect();
     let mut survivors: BTreeSet<Key> = BTreeSet::new();
-    for mv in ggn_candidates(doc, position) {
+    for mv in ggn_candidates(docs, position) {
         match engine::validate(position, &mv) {
             Ok(()) => {
                 survivors.insert(key(&mv, variant));
@@ -241,14 +244,8 @@ fn check_position(docs: &[(Variant, GgnDocument)], position: &Position, feen: &s
     let piece_at = |sq: Square| position.piece_at(sq);
     for by in [Side::First, Side::Second] {
         for target in Square::all() {
-            let engine_says = is_attacked(target, by, variants.variant_of(by), piece_at);
-            let ggn_says = ggn::attacked(
-                doc_for(docs, variants.variant_of(by)),
-                target,
-                by,
-                variants,
-                piece_at,
-            );
+            let engine_says = is_attacked(target, by, variants, piece_at);
+            let ggn_says = ggn::attacked(|v| doc_for(docs, v), target, by, variants, piece_at);
             if engine_says {
                 STATS.lock().unwrap()[5] += 1;
             }
@@ -322,4 +319,234 @@ fn every_kind_of_every_variant_has_entries() {
         }
         let _ = Piece::new;
     }
+}
+
+/// The letters of the three vocabularies that `variant`'s own does not have.
+fn alien_letters(variant: Variant) -> &'static [char] {
+    match variant {
+        Variant::Chess => &['f', 'i', 't', 'g', 'e', 's'],
+        Variant::Ogi => &['q', 'p', 'g', 'e', 's'],
+        Variant::Xiongqi => &['q', 'p', 'i', 'f', 't'],
+    }
+}
+
+/// A way of turning a token into one no rule produces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Disguise {
+    /// Add the EPIN derivation marker.
+    Derive,
+    /// Replace a non-royal token by a bare letter its camp's vocabulary does
+    /// not have, in the token's case.
+    Alien,
+    /// Give the token markers no rule produces on that piece: a state on a
+    /// piece that has none (anything but a royal, a Rook or a foot-soldier),
+    /// the enhanced state on a royal, the terminal marker `^` on a non-royal,
+    /// or a royal stripped of it.
+    Remark,
+}
+
+/// `feen` with the tokens of its board and hands fields rewritten at random,
+/// about one in `every`, each by one of `kinds`. The style–turn field is left
+/// as it is. Returns the FEEN and the number of rewrites of each kind
+/// (`Derive`, `Alien`, `Remark`).
+fn disguise(
+    feen: &str,
+    variants: (Variant, Variant),
+    rng: &mut Lcg,
+    every: u64,
+    kinds: &[Disguise],
+) -> (String, [u64; 3]) {
+    let mut fields = feen.splitn(3, ' ');
+    let (board, hands, styles) = (
+        fields.next().unwrap(),
+        fields.next().unwrap(),
+        fields.next().unwrap(),
+    );
+    let mut counts = [0u64; 3];
+    let board = disguise_field(board, false, variants, rng, every, kinds, &mut counts);
+    let hands = disguise_field(hands, true, variants, rng, every, kinds, &mut counts);
+    (format!("{board} {hands} {styles}"), counts)
+}
+
+/// One field of a FEEN (board, or hands when `hand` is set) with its tokens
+/// rewritten — see [`disguise`]. A hand lists plain tokens only: there, any
+/// state is one no rule produces.
+fn disguise_field(
+    field: &str,
+    hand: bool,
+    variants: (Variant, Variant),
+    rng: &mut Lcg,
+    every: u64,
+    kinds: &[Disguise],
+    counts: &mut [u64; 3],
+) -> String {
+    let chars: Vec<char> = field.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        // A token is `[+-]? letter ^?`; digits and slashes pass through.
+        let state = match chars[i] {
+            c @ ('+' | '-') => {
+                i += 1;
+                Some(c)
+            }
+            _ => None,
+        };
+        let c = chars[i];
+        i += 1;
+        if !c.is_ascii_alphabetic() {
+            out.push(c);
+            continue;
+        }
+        let royal = chars.get(i) == Some(&'^');
+        if royal {
+            i += 1;
+        }
+        let kind = (rng.next() % every == 0)
+            .then(|| rng.pick(kinds).copied())
+            .flatten()
+            // A royal keeps its letter: the position keeps its two royals.
+            .map(|kind| match kind {
+                Disguise::Alien if royal => Disguise::Derive,
+                kind => kind,
+            });
+        let (mut state, mut letter, mut royal, mut derived) = (state, c, royal, false);
+        match kind {
+            Some(Disguise::Derive) => {
+                counts[0] += 1;
+                derived = true;
+            }
+            Some(Disguise::Alien) => {
+                counts[1] += 1;
+                let camp = if c.is_ascii_uppercase() {
+                    variants.0
+                } else {
+                    variants.1
+                };
+                let alien = *rng.pick(alien_letters(camp)).unwrap();
+                letter = if c.is_ascii_uppercase() {
+                    alien.to_ascii_uppercase()
+                } else {
+                    alien
+                };
+                state = None;
+            }
+            Some(Disguise::Remark) => {
+                counts[2] += 1;
+                // The pieces whose state a rule sets: a Rook (castling right)
+                // and a foot-soldier (double step, en passant), in every
+                // variant — and the royal, diminished when in check.
+                let stateful = !hand && matches!(c.to_ascii_uppercase(), 'R' | 'P' | 'F' | 'S');
+                if royal {
+                    if rng.next() % 2 == 0 {
+                        royal = false;
+                    } else {
+                        state = Some('+');
+                    }
+                } else if stateful || rng.next() % 3 == 0 {
+                    royal = true;
+                } else {
+                    state = *rng.pick(&[Some('+'), Some('-')]).unwrap();
+                }
+            }
+            None => {}
+        }
+        out.extend(state);
+        out.push(letter);
+        if royal {
+            out.push('^');
+        }
+        if derived {
+            out.push('\'');
+        }
+    }
+    out
+}
+
+/// The documents and the engine read **every** token alike, the ones no rule
+/// produces included:
+///
+/// - a token bearing the derivation marker — a piece of the other style
+///   between two different variants, where no table of
+///   `sashite.sanki.kernel/1` lists one; the piece it spells between two
+///   variants of one style;
+/// - a letter outside its camp's vocabulary;
+/// - a letter of the vocabulary under markers no rule produces on that piece
+///   (`+Q`, `N^`, a royal without its `^`).
+///
+/// Whatever such a token stands for, the legal set and the attack relation the
+/// engine computes are the ones the documents give: it moves, attacks, castles
+/// and captures en passant by its entries, or not at all.
+#[test]
+fn ggn_matches_the_engine_on_tokens_no_rule_produces() {
+    const MIXES: [&[Disguise]; 4] = [
+        &[Disguise::Derive],
+        &[Disguise::Derive, Disguise::Alien],
+        &[Disguise::Remark],
+        &[Disguise::Derive, Disguise::Alien, Disguise::Remark],
+    ];
+    let docs: Vec<(Variant, GgnDocument)> = [Variant::Chess, Variant::Ogi, Variant::Xiongqi]
+        .into_iter()
+        .map(|v| (v, ggn::document(v)))
+        .collect();
+    let all = [Variant::Chess, Variant::Ogi, Variant::Xiongqi];
+    let mut rng = Lcg(0x1234_5678_9abc_def1);
+    let (mut positions, mut unparsed, mut held) = (0u64, 0u64, 0u64);
+    let mut rewrites = [0u64; 3];
+    for first in all {
+        for second in all {
+            for game in 0..DISGUISED_GAMES_PER_PAIRING {
+                let mix = MIXES[(game as usize) % MIXES.len()];
+                let mut position = start(first, second);
+                for _ in 0..MAX_PLIES {
+                    let (feen, counts) =
+                        disguise(&position.to_feen(), (first, second), &mut rng, 6, mix);
+                    // A rewritten hand may no longer be in FEEN's canonical
+                    // order: such a string is not a position, and is skipped.
+                    if let Ok(disguised) = Position::parse(&feen) {
+                        check_position(&docs, &disguised, &feen);
+                        positions += 1;
+                        for (total, count) in rewrites.iter_mut().zip(counts) {
+                            *total += count;
+                        }
+                        held += disguised
+                            .hand(Side::First)
+                            .chain(disguised.hand(Side::Second))
+                            .filter(|(piece, _)| {
+                                piece.is_derived()
+                                    || piece.is_enhanced()
+                                    || piece.is_diminished()
+                                    || piece.is_royal()
+                            })
+                            .count() as u64;
+                    } else {
+                        unparsed += 1;
+                    }
+                    if engine::status(&position).is_terminated() {
+                        break;
+                    }
+                    let moves = engine::legal_moves(&position);
+                    let Some(mv) = rng.pick(&moves) else {
+                        break;
+                    };
+                    position = engine::apply(&position, mv).expect("legal by construction");
+                }
+            }
+        }
+    }
+    assert!(
+        positions > 1_000,
+        "too few positions exercised: {positions}"
+    );
+    for (kind, count) in ["derived", "alien", "remarked"].into_iter().zip(rewrites) {
+        assert!(count > 1_000, "too few {kind} tokens exercised: {count}");
+    }
+    assert!(
+        held > 100,
+        "too few disguised held tokens exercised: {held}"
+    );
+    eprintln!(
+        "disguised positions={positions} (unparsed {unparsed}) derived={} alien={} remarked={} held={held}",
+        rewrites[0], rewrites[1], rewrites[2]
+    );
 }

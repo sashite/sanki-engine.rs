@@ -32,11 +32,11 @@ use crate::domain::side::Side;
 use crate::domain::square::Square;
 use crate::domain::variant::Variant;
 use crate::legality::castling::{resolve_castling, royal_letter};
-use crate::legality::drops::drop_is_legal;
+use crate::legality::drops::{drop_is_legal, is_droppable};
 use crate::legality::en_passant::en_passant_capture;
 use crate::legality::promotion::resolve_promotion;
 use crate::legality::self_check::move_is_safe;
-use crate::movement::generate::pseudo_legal_destinations;
+use crate::movement::generate::piece_destinations;
 use crate::position::Position;
 
 /// File of the king's home square (column `e`).
@@ -73,7 +73,7 @@ fn resolve_board(
 ) -> Result<Effect, IllegalReason> {
     let side = position.active_side();
     let variant = position.active_variant();
-    let opponent_variant = position.variant_of(side.flip());
+    let variants = position.variants();
     let piece_at = |square: Square| position.piece_at(square);
 
     // The source square must carry a piece of the side to move.
@@ -93,7 +93,7 @@ fn resolve_board(
         && is_castle_target(side, from, to)
         && piece_at(to).is_none()
     {
-        return match resolve_castling(side, variant, opponent_variant, from, to, piece_at) {
+        return match resolve_castling(side, variants, from, to, piece_at) {
             Some(castling) => Ok(Effect::Castle(castling)),
             None => Err(IllegalReason::IllegalCastling),
         };
@@ -101,14 +101,9 @@ fn resolve_board(
 
     // Geometric reachability (blocking and friendly-occupancy already excluded
     // by the generator). The closure is consumed by this single call.
-    let reachable = pseudo_legal_destinations(
-        variant,
-        side,
-        mover.kind_letter(),
-        mover.is_enhanced(),
-        from,
-        |square: Square| piece_at(square).map(Piece::side),
-    )
+    let reachable = piece_destinations(mover, variants, from, |square: Square| {
+        piece_at(square).map(Piece::side)
+    })
     .contains(&to);
 
     // En passant: a foot-soldier arrival on an *empty* square may hide a capture
@@ -123,7 +118,7 @@ fn resolve_board(
     // validates the geometry and the victim's `-` marker, so a plain push or a
     // victimless sideways step resolves to `None` and stays quiet.
     let ep_captured = if mover.is_foot_soldier() && piece_at(to).is_none() {
-        en_passant_capture(variant, side, from, to, piece_at)
+        en_passant_capture(variants, side, from, to, piece_at)
     } else {
         None
     };
@@ -158,7 +153,7 @@ fn resolve_board(
     // The move must not leave the mover's own royal in check.
     if !move_is_safe(
         side,
-        opponent_variant,
+        variants,
         Some(from),
         to,
         placed,
@@ -184,7 +179,7 @@ fn resolve_drop(
 ) -> Result<Effect, IllegalReason> {
     let side = position.active_side();
     let variant = position.active_variant();
-    let opponent_variant = position.variant_of(side.flip());
+    let variants = position.variants();
     let piece_at = |square: Square| position.piece_at(square);
 
     // Only ōgi drops: chess and xiongqi have no drop mechanic (rules-of-chess
@@ -202,11 +197,16 @@ fn resolve_drop(
     // Find a droppable held piece of that type. Held pieces of a given type are
     // interchangeable for dropping, so the first match is taken; reusing the
     // exact held token preserves its derivation flag in the resulting board
-    // state. "Droppable" is the universal rule: the token's case matches its
-    // holder's side.
+    // state. "Droppable" is the universal rule — the token's case matches its
+    // holder's side — and the token is one the table lists in the hand
+    // (`is_droppable`).
     let held = position
         .hand(side)
-        .find(|(piece, _)| piece.kind_letter() == letter && piece.belongs_to(side))
+        .find(|(piece, _)| {
+            piece.kind_letter() == letter
+                && piece.belongs_to(side)
+                && is_droppable(*piece, variants)
+        })
         .map(|(piece, _)| piece)
         .ok_or(IllegalReason::IllegalDrop)?;
 
@@ -217,7 +217,7 @@ fn resolve_drop(
     }
 
     // A drop must not leave the mover's own royal in check.
-    if !move_is_safe(side, opponent_variant, None, to, held, None, piece_at) {
+    if !move_is_safe(side, variants, None, to, held, None, piece_at) {
         return Err(IllegalReason::LeavesRoyalInCheck);
     }
 
