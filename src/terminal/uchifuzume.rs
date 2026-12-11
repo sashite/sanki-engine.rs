@@ -43,6 +43,7 @@ use crate::domain::square::Square;
 use crate::domain::variant::VariantAssignment;
 use crate::legality::check::in_check;
 use crate::movement::forward;
+use crate::movement::kind::is_foot_soldier;
 use crate::position::Position;
 use crate::terminal::legal_set::has_legal_move;
 
@@ -66,7 +67,7 @@ pub fn is_uchifuzume(
     opponent_hand: &[Piece],
 ) -> bool {
     // The ban targets only the unpromoted Fu.
-    if dropped.kind_letter() != 'F' {
+    if !is_foot_soldier(dropped, variants) {
         return false;
     }
 
@@ -108,7 +109,7 @@ pub fn is_uchifuzume(
 pub fn is_uchifuzume_drop(position: &Position, dropped: Piece, to: Square) -> bool {
     // Cheap pre-filters before any allocation: only a Fu drop with the
     // opponent's royal in front can be an uchifuzume.
-    if dropped.kind_letter() != 'F' {
+    if !is_foot_soldier(dropped, position.variants()) {
         return false;
     }
     let opponent = dropped.side().flip();
@@ -161,10 +162,10 @@ mod tests {
 
     #[test]
     fn mating_fu_drop_is_uchifuzume() {
-        // Black King h8. White Rook g1 (covers g7, g8). White Knight f6 (covers g8
-        // and defends h7). Dropping a white Fu on h7 gives check (the Fu attacks
-        // upward) with no escape: it is mate -> illegal.
-        let b = board(&[("h8", "k^"), ("g1", "R"), ("f6", "N")]);
+        // Second's King h8. First's Gold g6 (covers g7 and defends h7) and
+        // Knight f6 (covers g8). Dropping a Fu on h7 gives check (the Fu
+        // attacks upward) with no escape: it is mate -> illegal.
+        let b = board(&[("h8", "k^"), ("g6", "G"), ("f6", "N")]);
         assert!(is_uchifuzume(piece("F"), sq("h7"), OGI, &b, &[]));
     }
 
@@ -178,7 +179,7 @@ mod tests {
             first: Variant::Ogi,
             second: Variant::Chess,
         };
-        let b = board(&[("h8", "k^"), ("g1", "R"), ("f6", "N")]);
+        let b = board(&[("h8", "k^"), ("g6", "G"), ("f6", "N")]);
         assert!(is_uchifuzume(piece("F"), sq("h7"), variants, &b, &[]));
     }
 
@@ -187,28 +188,27 @@ mod tests {
         // Same box again, mated side xiongqi. The General cannot step
         // diagonally at all (quiet move: orthogonal-to-empty only; its
         // "Chariot" capture is likewise orthogonal-only), so g7 was never a
-        // candidate escape for it either way -- only g8 (Rook-covered) and h7
-        // (Knight-defended) need neutralizing, exactly as for the King.
+        // candidate escape for it either way -- only g8 (Knight-covered) and h7
+        // (Gold-defended) need neutralizing, exactly as for the King.
         let variants = VariantAssignment {
             first: Variant::Ogi,
             second: Variant::Xiongqi,
         };
-        let b = board(&[("h8", "g^"), ("g1", "R"), ("f6", "N")]);
+        let b = board(&[("h8", "g^"), ("g6", "G"), ("f6", "N")]);
         assert!(is_uchifuzume(piece("F"), sq("h7"), variants, &b, &[]));
     }
 
     #[test]
     fn mating_fu_drop_is_uchifuzume_for_a_second_side_dropper() {
         // Mirror of `mating_fu_drop_is_uchifuzume`, side-flipped: Second (ōgi,
-        // forward = -1) drops, mating First's King cornered on a1. The Rook
-        // sits on the file adjacent to the mated king's file (b, covering
-        // b1/b2), the Knight two ranks up (c3) defends the drop square a2 --
-        // the mirror image of g1/f6 covering g7/g8/h7.
+        // forward = -1) drops, mating First's King cornered on a1. The Gold
+        // on b3 covers b2 and defends the drop square a2, the Knight on c3
+        // covers b1 -- the mirror image of g6/f6 covering g7/h7 and g8.
         let variants = VariantAssignment {
             first: Variant::Ogi,
             second: Variant::Ogi,
         };
-        let b = board(&[("a1", "K^"), ("b8", "r"), ("c3", "n")]);
+        let b = board(&[("a1", "K^"), ("b3", "g"), ("c3", "n")]);
         assert!(is_uchifuzume(piece("f"), sq("a2"), variants, &b, &[]));
     }
 
@@ -221,23 +221,23 @@ mod tests {
             first: Variant::Xiongqi,
             second: Variant::Ogi,
         };
-        let b = board(&[("a1", "G^"), ("b8", "r"), ("c3", "n")]);
+        let b = board(&[("a1", "G^"), ("b3", "g"), ("c3", "n")]);
         assert!(is_uchifuzume(piece("f"), sq("a2"), variants, &b, &[]));
     }
 
     #[test]
     fn check_without_mate_is_allowed() {
-        // Without the knight, the Fu on h7 is undefended: the King captures it.
-        // Check without mate -> allowed (no uchifuzume).
+        // A Rook on g1 covers g7 and g8, but the Fu on h7 is undefended: the
+        // King captures it. Check without mate -> allowed (no uchifuzume).
         let b = board(&[("h8", "k^"), ("g1", "R")]);
         assert!(!is_uchifuzume(piece("F"), sq("h7"), OGI, &b, &[]));
     }
 
     #[test]
     fn capturable_checker_is_not_mate() {
-        // Same mating configuration, but a black Rook on a7 can capture the Fu on
-        // h7 along the 7th rank: an escape -> no uchifuzume.
-        let b = board(&[("h8", "k^"), ("g1", "R"), ("f6", "N"), ("a7", "r")]);
+        // Same mating configuration, but Second's Rook on a7 can capture the
+        // Fu on h7 along the 7th rank: an escape -> no uchifuzume.
+        let b = board(&[("h8", "k^"), ("g6", "G"), ("f6", "N"), ("a7", "r")]);
         assert!(!is_uchifuzume(piece("F"), sq("h7"), OGI, &b, &[]));
     }
 
@@ -245,9 +245,9 @@ mod tests {
     fn non_fu_drop_is_never_uchifuzume() {
         // The rule targets only the Fu: another token is never uchifuzume, even in
         // a mating configuration.
-        let b = board(&[("h8", "k^"), ("g1", "R"), ("f6", "N")]);
+        let b = board(&[("h8", "k^"), ("g6", "G"), ("f6", "N")]);
         assert!(!is_uchifuzume(piece("R"), sq("h7"), OGI, &b, &[]));
-        assert!(!is_uchifuzume(piece("N"), sq("g6"), OGI, &b, &[]));
+        assert!(!is_uchifuzume(piece("N"), sq("e6"), OGI, &b, &[]));
     }
 
     #[test]
@@ -255,10 +255,10 @@ mod tests {
         // Single-square property: a Fu drop whose forward square does not hold
         // the opponent's royal is dismissed by the gate — here g7 (front = g8,
         // empty) in the very board where h7 IS an uchifuzume.
-        let b = board(&[("h8", "k^"), ("g1", "R"), ("f6", "N")]);
+        let b = board(&[("h8", "k^"), ("g6", "G"), ("f6", "N")]);
         assert!(!is_uchifuzume(piece("F"), sq("g7"), OGI, &b, &[]));
         // A non-royal in front is dismissed the same way.
-        let b2 = board(&[("h8", "r"), ("g1", "R"), ("f6", "N")]);
+        let b2 = board(&[("h8", "r"), ("g6", "G"), ("f6", "N")]);
         assert!(!is_uchifuzume(piece("F"), sq("h7"), OGI, &b2, &[]));
         // A last-rank `to` has no forward square at all.
         assert!(!is_uchifuzume(piece("F"), sq("h8"), OGI, &b, &[]));
@@ -270,8 +270,7 @@ mod tests {
         use crate::position::Position;
 
         // The kernel's uchifuzume fixture: mating Fu drop on h7 (ōgi).
-        let position =
-            Position::parse("7k^/8/5N2/8/8/8/8/4K^1R1 F/ J/j").expect("valid Sanki FEEN");
+        let position = Position::parse("7k^/8/5NG1/8/8/8/8/4K^3 F/ J/j").expect("valid Sanki FEEN");
         assert!(is_uchifuzume_drop(&position, piece("F"), sq("h7")));
         // A checking-but-not-mating square is allowed…
         let no_knight = Position::parse("7k^/8/8/8/8/8/8/4K^1R1 F/ J/j").expect("valid FEEN");

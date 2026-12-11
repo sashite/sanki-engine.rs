@@ -50,7 +50,7 @@ impl Occupancy {
 }
 
 /// The "forward" rank delta for side `side`: `first` goes up (`+1`), `second`
-/// goes down (`-1`). Shared by the foot-soldier and the Tokin (Gold General).
+/// goes down (`-1`). Shared by the foot-soldier and the directional ōgi pieces.
 #[inline]
 #[must_use]
 pub const fn forward(side: Side) -> i8 {
@@ -60,12 +60,42 @@ pub const fn forward(side: Side) -> i8 {
     }
 }
 
-/// The gold general's six directions (Tokin, `T`): the four orthogonals and the
-/// two **forward** diagonals (never the backward diagonals). "Forward" depends on
-/// the side. Single source shared by move generation and attack detection.
+/// The Gold General's six directions: the four orthogonals and the two
+/// **forward** diagonals (never the backward diagonals). "Forward" depends on
+/// the side. Single source shared by move generation and attack detection —
+/// one step for the Gold General and the pieces promoted to its movement, a
+/// slide for the Free Gold.
 #[inline]
 #[must_use]
 pub const fn gold_directions(side: Side) -> [(i8, i8); 6] {
     let fwd = forward(side);
     [(1, 0), (-1, 0), (0, 1), (0, -1), (-1, fwd), (1, fwd)]
+}
+
+/// The Silver General's five directions: straight forward and the four
+/// diagonals.
+#[inline]
+#[must_use]
+pub const fn silver_directions(side: Side) -> [(i8, i8); 5] {
+    match side {
+        Side::First => [(0, 1), (-1, 1), (1, 1), (-1, -1), (1, -1)],
+        Side::Second => [(0, -1), (-1, -1), (1, -1), (-1, 1), (1, 1)],
+    }
+}
+
+/// The ōgi Knight's two leaps: two squares forward and one aside.
+#[inline]
+#[must_use]
+pub const fn ogi_knight_offsets(side: Side) -> [(i8, i8); 2] {
+    match side {
+        Side::First => [(-1, 2), (1, 2)],
+        Side::Second => [(-1, -2), (1, -2)],
+    }
+}
+
+/// The Lance's single direction: straight forward.
+#[inline]
+#[must_use]
+pub const fn lance_direction(side: Side) -> [(i8, i8); 1] {
+    [(0, forward(side))]
 }

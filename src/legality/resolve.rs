@@ -37,6 +37,7 @@ use crate::legality::en_passant::en_passant_capture;
 use crate::legality::promotion::resolve_promotion;
 use crate::legality::self_check::move_is_safe;
 use crate::movement::generate::piece_destinations;
+use crate::movement::kind::is_foot_soldier;
 use crate::position::Position;
 
 /// File of the king's home square (column `e`).
@@ -82,14 +83,17 @@ fn resolve_board(
         _ => return Err(IllegalReason::NoMoverPieceAtSource),
     };
 
-    // Castling (all three variants, 2026-07-27): the variant's royal moving onto
-    // its c/g home square. Castling always lands on an EMPTY square; in xiongqi
-    // the General also captures at Chariot range, so a two-file displacement
-    // onto an OCCUPIED square falls through to the ordinary resolution (a
-    // Chariot-style capture, never a castling — rules-of-xiongqi § Castling).
-    // For a chess/ōgi King the fall-through is vacuous (no two-file King move
-    // exists outside castling), so the occupied case is rejected downstream.
-    if mover.kind_letter() == royal_letter(variant)
+    // Castling (the variants that castle: chess, xiongqi): the variant's royal
+    // moving onto its c/g home square. Castling always lands on an EMPTY
+    // square; in xiongqi the General also captures at Chariot range, so a
+    // two-file displacement onto an OCCUPIED square falls through to the
+    // ordinary resolution (a Chariot-style capture, never a castling —
+    // rules-of-xiongqi § Castling). For a chess King the fall-through is
+    // vacuous (no two-file King move exists outside castling), so the occupied
+    // case is rejected downstream. An ōgi King never castles: its two-file
+    // displacement is an ordinary, unreachable destination.
+    if variant.castles()
+        && mover.kind_letter() == royal_letter(variant)
         && is_castle_target(side, from, to)
         && piece_at(to).is_none()
     {
@@ -117,7 +121,7 @@ fn resolve_board(
     // quiet step, leaving the victim on the board. `en_passant_capture` itself
     // validates the geometry and the victim's `-` marker, so a plain push or a
     // victimless sideways step resolves to `None` and stays quiet.
-    let ep_captured = if mover.is_foot_soldier() && piece_at(to).is_none() {
+    let ep_captured = if is_foot_soldier(mover, variants) && piece_at(to).is_none() {
         en_passant_capture(variants, side, from, to, piece_at)
     } else {
         None
@@ -137,7 +141,7 @@ fn resolve_board(
     // rank `resolve_promotion` returns `None` (the mover is placed unchanged) and
     // rejects a superfluous actor; en passant never lands on a promotion rank, so
     // the two cases never combine.
-    let placed = match resolve_promotion(variant, mover, from, to, actor) {
+    let placed = match resolve_promotion(variants, mover, from, to, actor) {
         Ok(Some(promoted)) => promoted,
         Ok(None) => mover,
         Err(_) => return Err(IllegalReason::IllegalPromotion),
@@ -210,9 +214,10 @@ fn resolve_drop(
         .map(|(piece, _)| piece)
         .ok_or(IllegalReason::IllegalDrop)?;
 
-    // Structural drop legality (empty destination; Fu last-rank and nifu).
+    // Structural drop legality (empty destination; a square the piece can
+    // move from; nifu).
     // Uchifuzume is evaluated by the terminal layer, not here.
-    if drop_is_legal(held, to, piece_at).is_err() {
+    if drop_is_legal(held, to, variants, piece_at).is_err() {
         return Err(IllegalReason::IllegalDrop);
     }
 

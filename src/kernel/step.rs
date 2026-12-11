@@ -175,10 +175,12 @@ fn terminated(position: String, clocks: Clocks, verdict: Verdict) -> StepResult 
 #[inline]
 fn resets_move_limit(position: &Position, effect: &Effect) -> bool {
     match effect {
-        Effect::Board { from, captured, .. } => {
-            clock_resets(position.piece_at(*from), captured.is_some())
-        }
-        Effect::Castle(_) | Effect::Drop { .. } => clock_resets(None, false),
+        Effect::Board { from, captured, .. } => clock_resets(
+            position.variants(),
+            position.piece_at(*from),
+            captured.is_some(),
+        ),
+        Effect::Castle(_) | Effect::Drop { .. } => false,
     }
 }
 
@@ -278,6 +280,61 @@ mod tests {
     }
 
     #[test]
+    fn ogi_counter_resets_on_a_capture_or_an_unpromoted_fu_move_only() {
+        // `rules-of-ogi.md` § End of Game, note on the 50-move rule. From a
+        // fresh state the counter reads 0 after a reset, 1 otherwise.
+        for (feen, content, clock, what) in [
+            (
+                "4k^3/8/8/8/8/F7/8/4K^3 / J/j",
+                r#"["a3","a4",null]"#,
+                0,
+                "a Fu move",
+            ),
+            (
+                "4k^3/8/8/F7/8/8/8/4K^3 / J/j",
+                r#"["a5","a6","tokin"]"#,
+                0,
+                "a promoting Fu move is a Fu move",
+            ),
+            (
+                "4k^3/8/8/8/r7/8/8/R3K^3 / J/j",
+                r#"["a1","a4",null]"#,
+                0,
+                "a capture",
+            ),
+            (
+                "4k^3/8/8/8/+F7/8/8/4K^3 / J/j",
+                r#"["a4","a5",null]"#,
+                1,
+                "a Tokin is no Fu",
+            ),
+            (
+                "4k^3/8/8/8/S7/8/8/4K^3 / J/j",
+                r#"["a4","a5",null]"#,
+                1,
+                "a Silver is written `S`, and is no Soldier",
+            ),
+            (
+                "4k^3/8/8/S7/8/8/8/4K^3 / J/j",
+                r#"["a5","a6","promotedsilver"]"#,
+                1,
+                "a promotion alone does not reset",
+            ),
+            (
+                "4k^3/8/8/8/8/8/8/4K^3 F/ J/j",
+                r#"[null,"e4","fu"]"#,
+                1,
+                "a drop — even a Fu drop — is no move",
+            ),
+        ] {
+            let result = step(state(feen, 600), &mv(content), Timestamp::from_unix(30));
+            let (_, next) = advanced(result);
+            let next = next.expect("the game continues");
+            assert_eq!(next.halfmove_clock(), clock, "{what}");
+        }
+    }
+
+    #[test]
     fn illegal_move_is_rejected_with_the_state_handed_back() {
         // No piece of the side to move on the source square: the ply is
         // rejected, never a termination — the player keeps the turn and the
@@ -316,15 +373,12 @@ mod tests {
     #[test]
     fn checkmate_terminates_game_with_inert_cross_variant_tray() {
         // Same regression as `engine::status_checkmate_with_inert_cross_variant_tray`,
-        // replayed through the kernel: White's Qb8xc8 mates a second player
+        // replayed through the kernel: White's Ra2-a8 mates a second player
         // (ōgi) whose own hand is empty, but whose union with White's inert
         // captured-ōgi tray once looked like an escape to `classify_terminal`.
         let result = step(
-            state(
-                "1Qb1k^br1/3+f1+f+f1/f1N4f/2f5/4P1P1/2PB4/+P+P1NK^+P2/R1B4R 4f2nir/ W/j",
-                600,
-            ),
-            &mv(r#"["b8","c8",null]"#),
+            state("7k^/6ff/8/8/8/8/R7/4K^3 2fn/ W/j", 600),
+            &mv(r#"["a2","a8",null]"#),
             Timestamp::from_unix(30),
         );
         let (outcome, next) = advanced(result);
@@ -428,22 +482,19 @@ mod tests {
 
     #[test]
     fn mating_fu_drop_is_rejected_uchifuzume() {
-        // Ōgi: black King walled in on h8, white Rook g1 and white Knight f6
-        // (which defends h7); the first player holds a Fu in hand. Dropping it
+        // Ōgi: black King walled in on h8, white Gold g6 and white Knight f6
+        // (the Gold defends h7); the first player holds a Fu in hand. Dropping it
         // on h7 would deliver checkmate -> rejected (uchifuzume); the session
         // continues, the player keeps the turn.
         let result = step(
-            state("7k^/8/5N2/8/8/8/8/4K^1R1 F/ J/j", 600),
+            state("7k^/8/5NG1/8/8/8/8/4K^3 F/ J/j", 600),
             &mv("[null,\"h7\",\"fu\"]"),
             Timestamp::from_unix(30),
         );
         match result {
             StepResult::Illegal { state, reason } => {
                 assert_eq!(reason, IllegalReason::Uchifuzume);
-                assert_eq!(
-                    state.position().to_feen(),
-                    "7k^/8/5N2/8/8/8/8/4K^1R1 F/ J/j"
-                );
+                assert_eq!(state.position().to_feen(), "7k^/8/5NG1/8/8/8/8/4K^3 F/ J/j");
             }
             StepResult::Advanced { .. } => panic!("uchifuzume must be rejected"),
         }
@@ -451,7 +502,7 @@ mod tests {
 
     #[test]
     fn checking_fu_drop_is_legal() {
-        // Same position without the knight: the Fu on h7 is undefended, the King
+        // A Rook on g1 in their place: the Fu on h7 is undefended, the King
         // captures it. Check without mate -> drop allowed, the game continues.
         let result = step(
             state("7k^/8/8/8/8/8/8/4K^1R1 F/ J/j", 600),

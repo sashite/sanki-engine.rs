@@ -23,6 +23,32 @@ pub enum Variant {
     Xiongqi,
 }
 
+impl Variant {
+    /// Whether the variant **castles**: its table has a castling possibility,
+    /// and its Rook bears the right as a state (`+R` available now, `-R`
+    /// retained but blocked). Ōgi does not: its `+R` is the Dragon.
+    #[inline]
+    #[must_use]
+    pub const fn castles(self) -> bool {
+        match self {
+            Self::Chess | Self::Xiongqi => true,
+            Self::Ogi => false,
+        }
+    }
+
+    /// Whether the variant's foot-soldier **double-steps** from its home rank:
+    /// it then bears the eligibility as a state (`+`), and the en-passant
+    /// window as another (`-`). The ōgi Fu does not: `+F` is the Tokin.
+    #[inline]
+    #[must_use]
+    pub const fn double_steps(self) -> bool {
+        match self {
+            Self::Chess | Self::Xiongqi => true,
+            Self::Ogi => false,
+        }
+    }
+}
+
 /// The variant assigned to each side for a given session.
 ///
 /// The style is native to the side: uppercase tokens map to [`Side::First`],

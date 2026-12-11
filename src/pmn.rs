@@ -1,7 +1,12 @@
 //! Canonical **PMN** of Sanki moves — the notation the Sashité Engine Interface
 //! (SEI) carries — and its correspondence with the Ply content
 //! `[source, destination, actor]`, as fixed by *SEI Rules Document — Sanki*
-//! (`sashite.sanki.kernel/1`, `web-specs.md/rules/sei-sanki.md`).
+//! (`web-specs.md/rules/sei-sanki.md`). The ōgi rows are those its revision
+//! note of 14 October 2026 announces for `sashite.sanki.kernel/2`, ahead of
+//! the rewriting of its sections: "the actor suffix on an ōgi promotion names
+//! the `+`-marked target", and "the capture suffix of every demoted ōgi
+//! piece" (*Kernel — Sanki* §I.6: a demotion changes the piece's identity,
+//! and PMN writes it).
 //!
 //! Every legal move has exactly one PMN string:
 //!
@@ -11,19 +16,22 @@
 //! | ordinary capture | `src+dst[/captured]` | `e4+d5`, `e1+d1/F` |
 //! | castling | `src~dst` (the royal's squares) | `e1~g1` |
 //! | en passant | `src~dst[/captured]` (the capturer's squares) | `b5~a6` |
-//! | promotion | `src-dst=actor`, `src+dst=actor[/captured]` | `a7-a8=Q`, `b2+b1=t/f` |
-//! | drop | `piece*dst` | `F*e4`, `f*f7` |
+//! | promotion | `src-dst=actor`, `src+dst=actor[/captured]` | `a7-a8=Q`, `d5-d6=+S`, `b3+b1=+r/l` |
+//! | drop | `piece*dst` | `F*e4`, `g*f7` |
 //!
 //! - `~` is written for a castling and for an en passant capture, and for
 //!   nothing else; `+` for a capture on the destination square; `-` otherwise.
-//! - `=actor` is present if and only if the move promotes: the target letter,
-//!   in the mover's case, without marker — `=T` for a fu although the mover has
-//!   no choice. State markers the mover loses or gains are recompositions of the
-//!   position (Kernel — Sanki §I.7) and are never written.
+//! - `=actor` is present if and only if the move promotes: the token of the
+//!   piece placed, in the mover's case — the target letter without marker for
+//!   chess and xiongqi (`=Q`), the same letter under the promotion marker for
+//!   ōgi (`=+F`, `=+r`). The transient state markers the mover loses or gains
+//!   are recompositions of the position (Kernel — Sanki §I.7) and are never
+//!   written.
 //! - `/captured` is present if and only if the move captures and the token that
-//!   enters the capturer's hand differs from the captured piece's bare letter
-//!   (case included): always for an ōgi capturer; for a chess or xiongqi
-//!   capturer, only when the victim is a tokin, demoted to `f`.
+//!   enters the capturer's hand is another piece than the one captured — by its
+//!   letter, its case, or its promotion: always for an ōgi capturer; for a
+//!   chess or xiongqi capturer, only when the victim is a promoted ōgi piece,
+//!   which enters the hand demoted (`/r` for a Dragon).
 //! - A drop names the dropped piece: the hand token, bare, in the dropper's
 //!   case. A drop without its piece is **malformed** for SEI (`invalid`).
 //!
@@ -31,8 +39,9 @@
 //! legality layer's [`Effect`]; [`from_pmn`] reads the content back, structurally;
 //! [`parse_canonical`] does what an SEI host or engine needs: reads, validates,
 //! and refuses a well-formed string that is not *the* canonical one — membership
-//! in the legal set is not canonicity (`e1-g1`, `a7-a8` without `=T`, `e4-d5`
-//! for a capture all map to legal contents).
+//! in the legal set is not canonicity (`e1-g1` for a castling, `e4-d5` for a
+//! capture, `a1+a4` where the hand receives a demoted piece all map to legal
+//! contents).
 
 use crate::apply::Effect;
 use crate::capture::capture_transform;
@@ -138,16 +147,23 @@ pub fn to_pmn(position: &Position, mv: &Move) -> Result<String, IllegalReason> {
                 Some(_) => '~',
             };
             let _ = write!(out, "{from}{operator}{to}");
-            if !same_identity(mover.epin(), placed.epin()) {
-                out.push('=');
-                out.push(cased_letter(placed.epin()));
+            // The move promotes exactly when the piece placed is not the one
+            // that moved: another letter (chess, xiongqi), or the same letter
+            // under the promotion marker (ōgi).
+            if placed != mover {
+                let _ = write!(out, "={placed}");
             }
             if let Some(square) = captured {
                 let victim = position
                     .piece_at(square)
                     .ok_or(IllegalReason::IllegalDestination)?;
                 let token = capture_transform(victim.epin(), position.variants());
-                if cased_letter(token) != cased_letter(victim.epin()) {
+                // The capture changed the piece — its letter, its case, or,
+                // for an ōgi piece, its promotion, which no hand keeps. A
+                // stripped transient marker (a chess `+r`) is no change.
+                let demoted = victim.is_enhanced()
+                    && position.variants().variant_of_piece(victim) == Variant::Ogi;
+                if cased_letter(token) != cased_letter(victim.epin()) || demoted {
                     out.push('/');
                     let _ = write!(out, "{}", Piece::new(token));
                 }
@@ -221,29 +237,35 @@ fn read_board(variant: Variant, pmn: &str) -> Result<Move, PmnError> {
     let (actor, _captured) = read_suffixes(suffixes)?;
     let actor = match actor {
         None => None,
-        // A promotion target is named in the content only where the variant
-        // leaves the choice; whether the move promotes at all is legality's.
-        Some(letter) => match variant {
-            Variant::Ogi => None,
-            Variant::Chess | Variant::Xiongqi => Some(
-                ActorName::for_letter(variant, letter.to_ascii_uppercase())
-                    .ok_or(PmnError::UnknownPiece)?,
-            ),
-        },
+        // The promotion is named in the content; whether the move promotes at
+        // all is legality's.
+        Some(token) => {
+            let letter = token.letter().as_char().to_ascii_uppercase();
+            let name = match variant {
+                // Ōgi: the promoted form, the letter under `+`.
+                Variant::Ogi => match token.state() {
+                    sashite_epin::State::Enhanced => ActorName::for_promoted(variant, letter),
+                    _ => None,
+                },
+                // Chess, xiongqi: the target, another letter.
+                Variant::Chess | Variant::Xiongqi => ActorName::for_letter(variant, letter),
+            };
+            Some(name.ok_or(PmnError::UnknownPiece)?)
+        }
     };
     Ok(Move::Board { from, to, actor })
 }
 
 /// Reads `[=actor][/captured]`, in that order, each an EPIN token; returns the
-/// two letters.
-fn read_suffixes(suffixes: &str) -> Result<(Option<char>, Option<char>), PmnError> {
+/// actor's token and the captured token's letter.
+fn read_suffixes(suffixes: &str) -> Result<(Option<Epin>, Option<char>), PmnError> {
     let mut actor = None;
     let mut captured = None;
     let mut rest = suffixes;
     if let Some(after) = rest.strip_prefix('=') {
         let end = after.find('/').unwrap_or(after.len());
         let (token, tail) = after.split_at(end);
-        actor = Some(read_token_letter(token)?);
+        actor = Some(Epin::parse(token).map_err(|_| PmnError::Malformed)?);
         rest = tail;
     }
     if let Some(token) = rest.strip_prefix('/') {
@@ -357,15 +379,6 @@ pub fn parse_canonical(position: &Position, pmn: &str) -> Result<Move, PmnError>
     }
 }
 
-/// Piece Identity without the transient state markers: letter (cased),
-/// terminal status, derivation — what a move's actor may change (promotion),
-/// as opposed to what the position's recompositions change.
-fn same_identity(a: Epin, b: Epin) -> bool {
-    cased_letter(a) == cased_letter(b)
-        && a.is_terminal() == b.is_terminal()
-        && a.is_derived() == b.is_derived()
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(
@@ -413,11 +426,23 @@ mod tests {
             r#"["a1","a4",null]"#,
             "a1+a4/R",
         ),
+        // E1 capture, chess capturing an ōgi piece as it stands: no suffix
+        (
+            "4k^3/8/8/8/s7/8/8/R3K^3 / W/j",
+            r#"["a1","a4",null]"#,
+            "a1+a4",
+        ),
         // E1 capture, chess capturing a tokin: demoted, victim's case
         (
-            "4k^3/8/8/8/t7/8/8/R3K^3 / W/j",
+            "4k^3/8/8/8/+f7/8/8/R3K^3 / W/j",
             r#"["a1","a4",null]"#,
             "a1+a4/f",
+        ),
+        // E1 capture, ōgi capturing a dragon: demoted and flipped
+        (
+            "4k^3/8/8/8/+r7/8/8/R3K^3 / J/j",
+            r#"["a1","a4",null]"#,
+            "a1+a4/R",
         ),
         // E4 promotion, chess (choice)
         (
@@ -425,17 +450,41 @@ mod tests {
             r#"["a7","a8","queen"]"#,
             "a7-a8=Q",
         ),
-        // E4 promotion, ōgi (automatic, still written)
+        // E4 promotion, ōgi: entering the zone, taken…
+        (
+            "4k^3/8/8/F7/8/8/8/4K^3 / J/w",
+            r#"["a5","a6","tokin"]"#,
+            "a5-a6=+F",
+        ),
+        // …or declined: an ordinary move
+        (
+            "4k^3/8/8/F7/8/8/8/4K^3 / J/w",
+            r#"["a5","a6",null]"#,
+            "a5-a6",
+        ),
+        // E4 promotion, ōgi, forced on the last rank
         (
             "4k^3/F7/8/8/8/8/8/4K^3 / J/w",
-            r#"["a7","a8",null]"#,
-            "a7-a8=T",
+            r#"["a7","a8","tokin"]"#,
+            "a7-a8=+F",
+        ),
+        // E4 promotion, ōgi, leaving the zone
+        (
+            "4k^3/8/3S4/8/8/8/8/4K^3 / J/j",
+            r#"["d6","c5","promotedsilver"]"#,
+            "d6-c5=+S",
         ),
         // E4 promotion by capture, second player's fu taking a chess piece
         (
             "4k^3/8/8/8/8/8/1f6/RR2K^3 / j/W",
-            r#"["b2","b1",null]"#,
-            "b2+b1=t/f",
+            r#"["b2","b1","tokin"]"#,
+            "b2+b1=+f/f",
+        ),
+        // E4 promotion by capture, second player's rook taking an ōgi lance
+        (
+            "4k^3/8/8/8/8/1r6/8/1L2K^3 / j/J",
+            r#"["b3","b1","dragon"]"#,
+            "b3+b1=+r/l",
         ),
         // E2 castling
         (
@@ -459,6 +508,17 @@ mod tests {
             "4k^3/8/8/8/8/8/8/4K^3 /f j/W",
             r#"[null,"e5","fu"]"#,
             "f*e5",
+        ),
+        // E5 drop of another piece than the Fu
+        (
+            "4k^3/8/8/8/8/8/8/4K^3 GR/ J/w",
+            r#"[null,"e4","rook"]"#,
+            "R*e4",
+        ),
+        (
+            "4k^3/8/8/8/8/8/8/4K^3 /ns j/J",
+            r#"[null,"d5","knight"]"#,
+            "n*d5",
         ),
     ];
 
@@ -486,8 +546,12 @@ mod tests {
             ("4k^3/8/8/8/r7/8/8/R3K^3 / W/w", "a1-a4", "a1+a4"),
             ("4k^3/8/8/8/r7/8/8/R3K^3 / J/w", "a1+a4", "a1+a4/F"),
             ("4k^3/8/8/8/r7/8/8/R3K^3 / J/w", "a1+a4/f", "a1+a4/F"),
-            ("4k^3/F7/8/8/8/8/8/4K^3 / J/w", "a7-a8", "a7-a8=T"),
-            ("4k^3/F7/8/8/8/8/8/4K^3 / J/w", "a7-a8=Q", "a7-a8=T"),
+            ("4k^3/8/8/8/+f7/8/8/R3K^3 / W/j", "a1+a4", "a1+a4/f"),
+            ("4k^3/8/8/8/+r7/8/8/R3K^3 / J/j", "a1+a4", "a1+a4/R"),
+            ("4k^3/8/8/8/+r7/8/8/R3K^3 / J/j", "a1+a4/r", "a1+a4/R"),
+            ("4k^3/8/8/8/s7/8/8/R3K^3 / W/j", "a1+a4/s", "a1+a4"),
+            ("4k^3/8/8/F7/8/8/8/4K^3 / J/w", "a5-a6=+f", "a5-a6=+F"),
+            ("4k^3/8/8/F7/8/8/8/4K^3 / J/w", "a5+a6=+F", "a5-a6=+F"),
             ("4k^3/8/8/8/p-P6/8/8/4K^3 / w/W", "a4+b3", "a4~b3"),
             ("4k^3/8/8/8/p-P6/8/8/4K^3 / w/W", "a4-b3", "a4~b3"),
         ];
@@ -504,13 +568,47 @@ mod tests {
     }
 
     #[test]
+    fn an_ogi_promotion_is_named_by_the_promoted_form_of_the_mover() {
+        use crate::domain::outcome::IllegalReason;
+
+        let forced = position("4k^3/F7/8/8/8/8/8/4K^3 / J/w");
+        // Where the Fu would have no move left, declining is no legal move.
+        assert_eq!(
+            parse_canonical(&forced, "a7-a8"),
+            Err(PmnError::Illegal(IllegalReason::IllegalPromotion))
+        );
+        // The promoted form of another piece is not the Fu's.
+        assert!(matches!(
+            parse_canonical(&forced, "a7-a8=+S"),
+            Err(PmnError::Illegal(_))
+        ));
+        // A token that is no promoted form of ōgi names nothing: a bare
+        // letter, a chess piece, a promoted King.
+        for unknown in ["a7-a8=F", "a7-a8=Q", "a7-a8=+Q", "a7-a8=+K", "a7-a8=-F"] {
+            assert_eq!(
+                from_pmn(&forced, unknown),
+                Err(PmnError::UnknownPiece),
+                "{unknown}"
+            );
+        }
+        // Outside the zone a promotion is refused.
+        let outside = position("4k^3/8/8/8/F7/8/8/4K^3 / J/w");
+        assert!(matches!(
+            parse_canonical(&outside, "a4-a5=+F"),
+            Err(PmnError::Illegal(_))
+        ));
+        assert!(parse_canonical(&outside, "a4-a5").is_ok());
+    }
+
+    #[test]
     fn well_formed_is_the_position_free_half_of_from_pmn() {
         for ok in [
             "e2-e4",
             "e4+d5",
             "e1~g1",
             "a7-a8=Q",
-            "b2+b1=t/f",
+            "b2+b1=+f/f",
+            "d6-c5=+S",
             "F*e4",
             "...",
             "+e2",

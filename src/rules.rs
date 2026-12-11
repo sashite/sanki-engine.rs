@@ -50,21 +50,26 @@ pub const CORPUS_FILES: [&str; 6] = [
     "puzzle.json",
 ];
 
-/// The initial fragments of a variant — the two ranks its army occupies at
-/// the start, as the first player (ranks 2 and 1, in FEEN order) and as the
-/// second (ranks 8 and 7).
+/// The initial fragments of a variant facing `against` — the ranks its army
+/// occupies at the start, in FEEN order, as the first player (its home ranks,
+/// rank 1 last) and as the second (rank 8 first): two ranks for chess and
+/// xiongqi, three for ōgi.
+///
+/// Only ōgi's depends on the opponent: against chess or xiongqi its Gold
+/// General starts **promoted**, as the Free Gold `+G`
+/// (`rules-of-ogi.md` § Cross-variant play); against ōgi it starts as `G`.
 #[must_use]
-pub const fn initial_fragments(variant: Variant) -> (&'static str, &'static str) {
-    match variant {
-        Variant::Chess => (
+pub const fn initial_fragments(variant: Variant, against: Variant) -> (&'static str, &'static str) {
+    match (variant, against) {
+        (Variant::Chess, _) => (
             "+P+P+P+P+P+P+P+P/-RNBQK^BN-R",
             "-rnbqk^bn-r/+p+p+p+p+p+p+p+p",
         ),
-        Variant::Ogi => (
-            "+F+F+F+F+F+F+F+F/-RNBIK^BN-R",
-            "-rnbik^bn-r/+f+f+f+f+f+f+f+f",
-        ),
-        Variant::Xiongqi => (
+        (Variant::Ogi, Variant::Ogi) => ("FFFFFFFF/1B4R1/LNSGK^SNL", "lnsgk^snl/1r4b1/ffffffff"),
+        (Variant::Ogi, Variant::Chess | Variant::Xiongqi) => {
+            ("FFFFFFFF/1B4R1/LNS+GK^SNL", "lns+gk^snl/1r4b1/ffffffff")
+        }
+        (Variant::Xiongqi, _) => (
             "+S+S+S+S+S+S+S+S/-RNBEG^BN-R",
             "-rnbeg^bn-r/+s+s+s+s+s+s+s+s",
         ),
@@ -72,16 +77,19 @@ pub const fn initial_fragments(variant: Variant) -> (&'static str, &'static str)
 }
 
 /// The FEEN of the initial position of a pairing: the second player's fragment
-/// on ranks 8–7, four empty ranks, the first player's fragment on ranks 2–1,
-/// empty hands, the styles, `first` to move — the position a Game Session
-/// (kind `3422`) MUST prescribe, and the one every verifier compares its
-/// content to (*Rule System — Sanki* §Initial position).
+/// from rank 8 down, the empty ranks between the two armies, the first
+/// player's fragment down to rank 1, empty hands, the styles, `first` to
+/// move — the position a Game Session (kind `3422`) MUST prescribe, and the
+/// one every verifier compares its content to (*Rule System — Sanki*
+/// §Initial position).
 #[must_use]
 pub fn initial_feen(first: Variant, second: Variant) -> String {
-    let (f, _) = initial_fragments(first);
-    let (_, s) = initial_fragments(second);
+    let (f, _) = initial_fragments(first, second);
+    let (_, s) = initial_fragments(second, first);
+    let occupied = f.split('/').count().saturating_add(s.split('/').count());
+    let empty = "/8".repeat(8_usize.saturating_sub(occupied));
     format!(
-        "{s}/8/8/8/8/{f} / {}/{}",
+        "{s}{empty}/{f} / {}/{}",
         ggn::style_letter(first),
         ggn::style_letter(second).to_ascii_lowercase()
     )
@@ -110,10 +118,18 @@ pub const fn variant_name(variant: Variant) -> &'static str {
 }
 
 /// One variant's definition (*Rule System — Sanki* §Variants).
+///
+/// `initial` is the variant's army facing itself; the initial position of
+/// each pairing, where it differs (ōgi's Gold General promoted from the start
+/// in a mixed pairing), is in [`pairings`]. `promotion.kind` names the rule
+/// (*Kernel — Sanki* §I.4): `last_rank` — mandatory on arrival on the last
+/// rank, the actor naming one of the targets; `zone` — the mover's choice on
+/// a move that starts or ends in the zone, forced where the piece would have
+/// no move left, the single target being the letter under the state `+`.
 #[must_use]
 pub fn variant_entry(variant: Variant, ggn_digest: &str) -> Value {
     let style = ggn::style_letter(variant).to_string();
-    let initial = initial_fragments(variant);
+    let initial = initial_fragments(variant, variant);
     match variant {
         Variant::Chess => json!({
             "style": style,
@@ -128,7 +144,7 @@ pub fn variant_entry(variant: Variant, ggn_digest: &str) -> Value {
             "ggn": ggn_digest,
             "initial": { "first": initial.0, "second": initial.1 },
             "foot_soldier": { "letter": "P", "home_rank": { "first": 2, "second": 7 } },
-            "promotion": { "P": { "rank": { "first": 8, "second": 1 }, "targets": ["Q", "R", "B", "N"] } },
+            "promotion": { "kind": "last_rank", "targets": { "P": ["Q", "R", "B", "N"] } },
             "drops": { "letters": [], "nifu": [], "uchifuzume": [] },
             "capture": { "side": "keep", "demote": {}, "foreign": "keep" }
         }),
@@ -136,19 +152,30 @@ pub fn variant_entry(variant: Variant, ggn_digest: &str) -> Value {
             "style": style,
             "pieces": {
                 "K": { "name": "king", "royal": true },
-                "I": { "name": "princess", "royal": false },
-                "R": { "name": "rook", "royal": false },
-                "B": { "name": "bishop", "royal": false },
-                "N": { "name": "knight", "royal": false },
-                "F": { "name": "fu", "royal": false },
-                "T": { "name": "tokin", "royal": false }
+                "G": { "name": "gold", "royal": false, "promoted": "freegold" },
+                "S": { "name": "silver", "royal": false, "promoted": "promotedsilver" },
+                "N": { "name": "knight", "royal": false, "promoted": "promotedknight" },
+                "L": { "name": "lance", "royal": false, "promoted": "promotedlance" },
+                "B": { "name": "bishop", "royal": false, "promoted": "horse" },
+                "R": { "name": "rook", "royal": false, "promoted": "dragon" },
+                "F": { "name": "fu", "royal": false, "promoted": "tokin" }
             },
             "ggn": ggn_digest,
             "initial": { "first": initial.0, "second": initial.1 },
-            "foot_soldier": { "letter": "F", "home_rank": { "first": 2, "second": 7 } },
-            "promotion": { "F": { "rank": { "first": 8, "second": 1 }, "targets": ["T"] } },
-            "drops": { "letters": ["F", "R", "B", "N", "I"], "nifu": ["F"], "uchifuzume": ["F"] },
-            "capture": { "side": "flip", "demote": { "T": "F" }, "foreign": "F" }
+            "foot_soldier": { "letter": "F" },
+            "promotion": {
+                "kind": "zone",
+                "targets": {
+                    "F": ["+F"], "L": ["+L"], "N": ["+N"], "S": ["+S"],
+                    "G": ["+G"], "B": ["+B"], "R": ["+R"]
+                }
+            },
+            "drops": {
+                "letters": ["F", "L", "N", "S", "G", "B", "R"],
+                "nifu": ["F"],
+                "uchifuzume": ["F"]
+            },
+            "capture": { "side": "flip", "demote": {}, "foreign": "F" }
         }),
         Variant::Xiongqi => json!({
             "style": style,
@@ -163,24 +190,59 @@ pub fn variant_entry(variant: Variant, ggn_digest: &str) -> Value {
             "ggn": ggn_digest,
             "initial": { "first": initial.0, "second": initial.1 },
             "foot_soldier": { "letter": "S", "home_rank": { "first": 2, "second": 7 } },
-            "promotion": { "S": { "rank": { "first": 8, "second": 1 }, "targets": ["R", "N", "B", "E"] } },
+            "promotion": { "kind": "last_rank", "targets": { "S": ["R", "N", "B", "E"] } },
             "drops": { "letters": [], "nifu": [], "uchifuzume": [] },
             "capture": { "side": "keep", "demote": {}, "foreign": "keep" }
         }),
     }
 }
 
-/// The dead-position predicates of the kernel's catalogue each pairing
-/// enables (`terminal/dead_position.rs`).
+/// The parameters of each pairing: the dead-position predicates of the
+/// kernel's catalogue it enables (`terminal/dead_position.rs`); its initial
+/// position, by seating (`"<first>/<second>"`); and, where an ōgi player
+/// sits, the ōgi promotion zone — the three ranks farthest from that player,
+/// by the seat it holds.
 #[must_use]
 pub fn pairings() -> Value {
+    let initial = |a: Variant, b: Variant| {
+        let mut seatings = serde_json::Map::new();
+        for (first, second) in [(a, b), (b, a)] {
+            seatings.insert(
+                format!("{}/{}", variant_name(first), variant_name(second)),
+                Value::String(initial_feen(first, second)),
+            );
+        }
+        Value::Object(seatings)
+    };
+    let zone = json!({ "first": [6, 7, 8], "second": [3, 2, 1] });
     json!({
-        "chess+chess": { "dead_positions": ["lone_royals", "royal_and_bishop_vs_royal", "royal_and_knight_vs_royal", "royals_and_same_colour_bishops"] },
-        "ogi+ogi": { "dead_positions": [] },
-        "xiongqi+xiongqi": { "dead_positions": ["lone_royals"] },
-        "chess+ogi": { "dead_positions": ["royals_only_with_inert_hands"] },
-        "chess+xiongqi": { "dead_positions": ["royals_only_with_inert_hands"] },
-        "ogi+xiongqi": { "dead_positions": ["royals_only_with_inert_hands"] }
+        "chess+chess": {
+            "initial": initial(Variant::Chess, Variant::Chess),
+            "dead_positions": ["lone_royals", "royal_and_bishop_vs_royal", "royal_and_knight_vs_royal", "royals_and_same_colour_bishops"]
+        },
+        "ogi+ogi": {
+            "initial": initial(Variant::Ogi, Variant::Ogi),
+            "zone": zone,
+            "dead_positions": []
+        },
+        "xiongqi+xiongqi": {
+            "initial": initial(Variant::Xiongqi, Variant::Xiongqi),
+            "dead_positions": ["lone_royals"]
+        },
+        "chess+ogi": {
+            "initial": initial(Variant::Chess, Variant::Ogi),
+            "zone": zone,
+            "dead_positions": ["royals_only_with_inert_hands"]
+        },
+        "chess+xiongqi": {
+            "initial": initial(Variant::Chess, Variant::Xiongqi),
+            "dead_positions": ["royals_only_with_inert_hands"]
+        },
+        "ogi+xiongqi": {
+            "initial": initial(Variant::Ogi, Variant::Xiongqi),
+            "zone": zone,
+            "dead_positions": ["royals_only_with_inert_hands"]
+        }
     })
 }
 
@@ -440,6 +502,7 @@ mod tests {
 
     use super::*;
     use crate::domain::actor::ActorName;
+    use crate::domain::side::Side;
 
     fn sample() -> Value {
         let g = |v: Variant| (v, format!("{:064x}", u8::from(v == Variant::Ogi)));
@@ -454,29 +517,38 @@ mod tests {
     fn piece_names_are_the_actor_vocabulary_of_each_variant() {
         let m = sample();
         for variant in [Variant::Chess, Variant::Ogi, Variant::Xiongqi] {
-            let pieces = m["variants"][variant_name(variant)]["pieces"]
-                .as_object()
-                .unwrap();
-            // Every promotion target and droppable letter resolves through
-            // the actor vocabulary to the same letter.
             let entry = &m["variants"][variant_name(variant)];
-            let mut named: Vec<&str> = Vec::new();
-            for (_, p) in entry["promotion"].as_object().unwrap() {
-                let targets = p["targets"].as_array().unwrap();
-                // A single target promotes automatically and is never named
-                // by an actor (ōgi's Tokin); several are, and must resolve.
-                if targets.len() > 1 {
-                    named.extend(targets.iter().map(|t| t.as_str().unwrap()));
+            let pieces = entry["pieces"].as_object().unwrap();
+            // Every promotion target resolves through the actor vocabulary:
+            // a letter of the variant by its name, a promoted form (`+F`) by
+            // the promoted name of its letter.
+            for (from, targets) in entry["promotion"]["targets"].as_object().unwrap() {
+                for target in targets.as_array().unwrap() {
+                    let target = target.as_str().unwrap();
+                    if let Some(letter) = target.strip_prefix('+') {
+                        assert_eq!(letter, from, "{variant:?}: a piece promotes in place");
+                        let name = pieces[letter]["promoted"].as_str().unwrap();
+                        let actor = ActorName::parse(name).unwrap();
+                        assert_eq!(
+                            actor.promoted_letter_for(variant),
+                            letter.chars().next(),
+                            "{variant:?} {target}"
+                        );
+                        assert_eq!(actor.letter_for(variant), None, "{name} is no drop");
+                    } else {
+                        let name = pieces[target]["name"].as_str().unwrap();
+                        let actor = ActorName::parse(name).unwrap();
+                        assert_eq!(
+                            actor.letter_for(variant),
+                            target.chars().next(),
+                            "{variant:?} {target}"
+                        );
+                    }
                 }
             }
-            named.extend(
-                entry["drops"]["letters"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|t| t.as_str().unwrap()),
-            );
-            for letter in named {
+            // Every droppable letter is named by its base name.
+            for letter in entry["drops"]["letters"].as_array().unwrap() {
+                let letter = letter.as_str().unwrap();
                 let name = pieces[letter]["name"].as_str().unwrap();
                 let actor = ActorName::parse(name).unwrap();
                 assert_eq!(
@@ -485,26 +557,107 @@ mod tests {
                     "{variant:?} {letter}"
                 );
             }
+            // A promoted name exists exactly for the letters that promote in
+            // place.
+            for (letter, piece) in pieces {
+                let promotes_in_place = entry["promotion"]["targets"][letter]
+                    .as_array()
+                    .is_some_and(|t| t.iter().any(|x| x.as_str() == Some(&format!("+{letter}"))));
+                assert_eq!(
+                    piece.get("promoted").is_some(),
+                    promotes_in_place,
+                    "{variant:?} {letter}"
+                );
+            }
         }
     }
 
     #[test]
-    fn initial_fragments_assemble_into_valid_positions() {
+    fn initial_positions_are_valid_and_published_by_seating() {
         let m = sample();
         for first in [Variant::Chess, Variant::Ogi, Variant::Xiongqi] {
             for second in [Variant::Chess, Variant::Ogi, Variant::Xiongqi] {
-                // The manifest's fragments and the engine's assembly agree.
-                let f = m["variants"][variant_name(first)]["initial"]["first"]
-                    .as_str()
-                    .unwrap();
-                let s = m["variants"][variant_name(second)]["initial"]["second"]
-                    .as_str()
-                    .unwrap();
                 let feen = initial_feen(first, second);
-                assert!(feen.starts_with(&format!("{s}/8/8/8/8/{f} / ")), "{feen}");
+                // The manifest publishes the position under its pairing, by
+                // seating.
+                let published = m["pairings"]
+                    .as_object()
+                    .unwrap()
+                    .values()
+                    .find_map(|pairing| {
+                        pairing["initial"].get(format!(
+                            "{}/{}",
+                            variant_name(first),
+                            variant_name(second)
+                        ))
+                    })
+                    .and_then(Value::as_str)
+                    .unwrap();
+                assert_eq!(published, feen);
+                // It decodes, is canonical as written, and is playable.
                 let position = initial_position(first, second).expect("valid initial position");
                 assert_eq!(position.to_feen(), feen, "canonical as written");
                 assert!(!crate::engine::legal_moves(&position).is_empty());
+                // Every rank is written: the armies and the empty ranks
+                // between them make eight.
+                let board = feen.split(' ').next().unwrap();
+                assert_eq!(board.split('/').count(), 8, "{feen}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_variant_entry_carries_its_army_facing_itself() {
+        let m = sample();
+        for variant in [Variant::Chess, Variant::Ogi, Variant::Xiongqi] {
+            let initial = &m["variants"][variant_name(variant)]["initial"];
+            let (f, s) = initial_fragments(variant, variant);
+            assert_eq!(initial["first"].as_str(), Some(f));
+            assert_eq!(initial["second"].as_str(), Some(s));
+            assert!(initial_feen(variant, variant).starts_with(&format!("{s}/")));
+        }
+    }
+
+    #[test]
+    fn the_ogi_gold_starts_promoted_in_a_mixed_pairing_only() {
+        for against in [Variant::Chess, Variant::Xiongqi] {
+            let (f, s) = initial_fragments(Variant::Ogi, against);
+            assert!(f.ends_with("LNS+GK^SNL") && s.starts_with("lns+gk^snl"));
+            // The other army is the one it fields against anyone.
+            assert_eq!(
+                initial_fragments(against, Variant::Ogi),
+                initial_fragments(against, against)
+            );
+        }
+        let (f, s) = initial_fragments(Variant::Ogi, Variant::Ogi);
+        assert!(!f.contains('+') && !s.contains('+'));
+    }
+
+    #[test]
+    fn the_zone_is_published_where_an_ogi_player_sits() {
+        let m = sample();
+        for (key, pairing) in m["pairings"].as_object().unwrap() {
+            assert_eq!(pairing.get("zone").is_some(), key.contains("ogi"), "{key}");
+        }
+        let zone = &m["pairings"]["ogi+ogi"]["zone"];
+        for (seat, side) in [("first", Side::First), ("second", Side::Second)] {
+            let ranks: Vec<u64> = zone[seat]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r.as_u64().unwrap())
+                .collect();
+            assert_eq!(
+                ranks.len(),
+                usize::from(crate::legality::promotion::ZONE_DEPTH)
+            );
+            for rank in 1..=8_u64 {
+                let square = crate::domain::square::Square::parse(&format!("a{rank}")).unwrap();
+                assert_eq!(
+                    crate::legality::promotion::in_zone(side, square),
+                    ranks.contains(&rank),
+                    "{seat} rank {rank}"
+                );
             }
         }
     }
@@ -528,10 +681,19 @@ mod tests {
 
     #[test]
     fn the_published_initial_position_is_the_well_known_one() {
-        // The chess–ōgi pairing of the rules page, byte for byte.
+        // The positions of the rules pages, byte for byte
+        // (`rules-of-ogi.md` § Initial position, `interactions-chess-ogi.md`).
+        assert_eq!(
+            initial_feen(Variant::Ogi, Variant::Ogi),
+            "lnsgk^snl/1r4b1/ffffffff/8/8/FFFFFFFF/1B4R1/LNSGK^SNL / J/j"
+        );
         assert_eq!(
             initial_feen(Variant::Chess, Variant::Ogi),
-            "-rnbik^bn-r/+f+f+f+f+f+f+f+f/8/8/8/8/+P+P+P+P+P+P+P+P/-RNBQK^BN-R / W/j"
+            "lns+gk^snl/1r4b1/ffffffff/8/8/8/+P+P+P+P+P+P+P+P/-RNBQK^BN-R / W/j"
+        );
+        assert_eq!(
+            initial_feen(Variant::Ogi, Variant::Chess),
+            "-rnbqk^bn-r/+p+p+p+p+p+p+p+p/8/8/8/FFFFFFFF/1B4R1/LNS+GK^SNL / J/w"
         );
         assert_eq!(
             initial_feen(Variant::Xiongqi, Variant::Xiongqi),

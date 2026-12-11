@@ -1,4 +1,4 @@
-//! En passant marker (`-P` / `-F` / `-S`) recomposition.
+//! En passant marker (`-P` / `-S`) recomposition.
 //!
 //! A foot soldier that has just double-stepped carries the diminished prefix `-`
 //! **only if** an en passant capture of it is actually legal on the immediately
@@ -25,8 +25,10 @@ use crate::apply::Effect;
 use crate::canonicalize::CanonicalizeError;
 use crate::domain::piece::Piece;
 use crate::domain::square::Square;
+use crate::domain::variant::VariantAssignment;
 use crate::legality::en_passant::en_passant_capture;
 use crate::legality::self_check::move_is_safe;
+use crate::movement::kind::is_foot_soldier;
 use crate::position::{board, Position};
 use sashite_epin::Identifier as Epin;
 
@@ -41,7 +43,8 @@ use sashite_epin::Identifier as Epin;
 /// Both are unreachable on a well-formed Sanki position.
 pub fn recompose(position: &Position, effect: &Effect) -> Result<Position, CanonicalizeError> {
     // Square (if any) that this ply leaves capturable en passant.
-    let flagged = match double_step_info(effect) {
+    let variants = position.variants();
+    let flagged = match double_step_info(variants, effect) {
         Some((from, to, placed)) => ep_flag_square(position, from, to, placed),
         None => None,
     };
@@ -51,7 +54,10 @@ pub fn recompose(position: &Position, effect: &Effect) -> Result<Position, Canon
         let Some(piece) = position.piece_at(square) else {
             continue;
         };
-        if !piece.is_foot_soldier() {
+        // Only the flagged square and a piece already marked can change;
+        // what the piece is, is asked of those alone.
+        if (Some(square) != flagged && !piece.is_diminished()) || !is_foot_soldier(piece, variants)
+        {
             continue;
         }
         let epin = piece.epin();
@@ -87,7 +93,10 @@ pub fn recompose(position: &Position, effect: &Effect) -> Result<Position, Canon
 /// If `effect` is a straight two-rank foot-soldier advance (a double step),
 /// returns its source, destination and placed piece; otherwise `None`. A double
 /// step never captures and never changes file.
-fn double_step_info(effect: &Effect) -> Option<(Square, Square, Piece)> {
+fn double_step_info(
+    variants: VariantAssignment,
+    effect: &Effect,
+) -> Option<(Square, Square, Piece)> {
     let Effect::Board {
         from,
         to,
@@ -98,7 +107,7 @@ fn double_step_info(effect: &Effect) -> Option<(Square, Square, Piece)> {
         return None;
     };
     let two_ranks = from.offset(0, 2) == Some(*to) || from.offset(0, -2) == Some(*to);
-    if placed.is_foot_soldier() && captured.is_none() && two_ranks {
+    if is_foot_soldier(*placed, variants) && captured.is_none() && two_ranks {
         Some((*from, *to, *placed))
     } else {
         None
@@ -135,7 +144,10 @@ fn ep_flag_square(position: &Position, from: Square, to: Square, placed: Piece) 
     // capture onto the skipped square whose victim is the landing piece, and that
     // capture must not leave the capturer's own royal in check.
     let legal = Square::all().any(|capturer_from| match position.piece_at(capturer_from) {
-        Some(capturer) if capturer.is_foot_soldier() && capturer.belongs_to(capturer_side) => {
+        Some(capturer)
+            if is_foot_soldier(capturer, position.variants())
+                && capturer.belongs_to(capturer_side) =>
+        {
             en_passant_capture(
                 position.variants(),
                 capturer_side,

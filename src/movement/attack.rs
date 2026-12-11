@@ -28,29 +28,37 @@
 //! **per piece** ([`Kind::of_piece`]): a piece bearing the derivation marker,
 //! between two different variants, is read in the other side's table although
 //! it attacks *for* its own side — and attacks nothing when that table does not
-//! list it, as is the case of every such token under `sashite.sanki.kernel/1`.
+//! list it, as is the case of every such token so far.
 //!
-//! | Letter | Piece (variant) | Attack |
-//! |--------|-----------------|--------|
+//! | Token | Piece (variant) | Attack |
+//! |-------|-----------------|--------|
 //! | `K` | King (chess/ōgi) | one step (8 directions) |
 //! | `G` | General (xiongqi) | orthogonal slide ("flying general") |
 //! | `Q` | Queen (chess) | 8-direction slide |
 //! | `R` | Rook / Chariot | orthogonal slide |
 //! | `B` | Bishop / Bear | diagonal slide |
-//! | `N` | Knight | L-leap |
-//! | `I` | Princess (ōgi) | Bishop + Knight |
+//! | `N` | Knight (chess/xiongqi) | the eight L-leaps |
 //! | `E` | Empress (xiongqi) | Chariot + Knight |
-//! | `T` | Tokin (ōgi) | gold general (side-dependent) |
-//! | `P`/`F`/`S` | Foot-soldier | variant-specific capture pattern |
+//! | `P`, `F`, `S` | Pawn, Fu, Soldier | variant-specific capture pattern |
+//! | `G`, `+F`, `+S`, `+N`, `+L` | Gold General and its like (ōgi) | one step, six directions (side-dependent) |
+//! | `S` | Silver General (ōgi) | one step, five directions (side-dependent) |
+//! | `N` | Knight (ōgi) | two forward leaps |
+//! | `L` | Lance (ōgi) | forward slide |
+//! | `+R` | Dragon (ōgi) | orthogonal slide + diagonal step |
+//! | `+B` | Horse (ōgi) | diagonal slide + orthogonal step |
+//! | `+G` | Free Gold (ōgi) | slide, the Gold General's six directions |
 //!
-//! A letter outside this vocabulary attacks nothing (defensive branch).
+//! A token its variant's table does not list attacks nothing.
 
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
 use crate::domain::variant::VariantAssignment;
 use crate::movement::kind::Kind;
-use crate::movement::{foot_soldier, gold_directions, leaper, slider, stepper, Occupancy};
+use crate::movement::{
+    foot_soldier, gold_directions, lance_direction, leaper, ogi_knight_offsets, silver_directions,
+    slider, stepper, Occupancy,
+};
 
 /// True if `target` is attacked by at least one piece of side `by` in the
 /// position described by `piece_at`, each piece attacking by the variant of
@@ -152,23 +160,35 @@ fn piece_attacks(
         Kind::Rook => slider::attacks(from, &slider::ORTHOGONAL, target, occupancy),
         // Bishop (chess/ōgi) / Bear (xiongqi).
         Kind::Bishop => slider::attacks(from, &slider::DIAGONAL, target, occupancy),
-        // Knight (all three variants, never blocked).
+        // Knight (chess/xiongqi), never blocked.
         Kind::Knight => leaper::attacks(from, &leaper::KNIGHT, target),
-        // Princess (ōgi): Bishop + Knight.
-        Kind::Princess => {
-            slider::attacks(from, &slider::DIAGONAL, target, occupancy)
-                || leaper::attacks(from, &leaper::KNIGHT, target)
-        }
         // Empress (xiongqi): Chariot + Knight.
         Kind::Empress => {
             slider::attacks(from, &slider::ORTHOGONAL, target, occupancy)
                 || leaper::attacks(from, &leaper::KNIGHT, target)
         }
-        // Tokin (ōgi): gold general's move (one step, single source of the
-        // directions).
-        Kind::Tokin => stepper::attacks(from, &gold_directions(side), target),
-        // Foot-soldiers: Pawn, Fu, Soldier (variant-specific attack pattern).
+        // Foot-soldier: capture pattern specific to the variant.
         Kind::FootSoldier => foot_soldier::attacks(variant, side, from, target),
+        // Gold General (ōgi) and the pieces promoted to its movement.
+        Kind::Gold => stepper::attacks(from, &gold_directions(side), target),
+        // Silver General (ōgi).
+        Kind::Silver => stepper::attacks(from, &silver_directions(side), target),
+        // Lance (ōgi): straight forward, blockable.
+        Kind::Lance => slider::attacks(from, &lance_direction(side), target, occupancy),
+        // The ōgi Knight, never blocked.
+        Kind::OgiKnight => leaper::attacks(from, &ogi_knight_offsets(side), target),
+        // Dragon (ōgi): the Rook's slide, and one step diagonally.
+        Kind::Dragon => {
+            slider::attacks(from, &slider::ORTHOGONAL, target, occupancy)
+                || stepper::attacks(from, &slider::DIAGONAL, target)
+        }
+        // Horse (ōgi): the Bishop's slide, and one step orthogonally.
+        Kind::Horse => {
+            slider::attacks(from, &slider::DIAGONAL, target, occupancy)
+                || stepper::attacks(from, &slider::ORTHOGONAL, target)
+        }
+        // Free Gold (ōgi): slides in the Gold General's six directions.
+        Kind::FreeGold => slider::attacks(from, &gold_directions(side), target, occupancy),
     }
 }
 
@@ -267,8 +287,8 @@ mod tests {
     fn a_foreign_token_no_table_lists_attacks_nothing() {
         // Chess (first) against ōgi (second). A first-side token bearing the
         // derivation marker is a piece of the ōgi style standing in the chess
-        // camp — `j:F`, `j:R`, `j:P` — and the ōgi table of
-        // `sashite.sanki.kernel/1` lists no such piece: sharing a letter with
+        // camp — `j:F`, `j:R`, `j:P` — and the ōgi table lists no such
+        // piece: sharing a letter with
         // a Fu, a Rook or a Pawn does not make it one.
         let pairing = VariantAssignment::new(Variant::Chess, Variant::Ogi);
         for token in ["F'", "R'", "P'", "+P'", "K^'"] {
@@ -359,33 +379,136 @@ mod tests {
         assert!(!is_attacked(sq("f6"), Side::First, XIONGQI, &b)); // neither
     }
 
-    #[test]
-    fn princess_combines_bishop_and_knight() {
-        let b = board(&[("d4", "I")]);
-        assert!(is_attacked(sq("g7"), Side::First, OGI, &b)); // bishop
-        assert!(is_attacked(sq("e6"), Side::First, OGI, &b)); // knight
-        assert!(!is_attacked(sq("d8"), Side::First, OGI, &b)); // not orthogonal
-    }
+    /// Every piece ōgi fields, as a first-side token.
+    const OGI_TOKENS: [&str; 15] = [
+        "K^", "G", "S", "N", "L", "B", "R", "F", "+G", "+S", "+N", "+L", "+B", "+R", "+F",
+    ];
 
     #[test]
-    fn tokin_attacks_as_gold_general() {
+    fn gold_mover_attacks_no_backward_diagonal() {
         // First's Tokin on e4: orthogonals + forward diagonals (e5 on the +rank side).
-        let b = board(&[("e4", "T")]);
-        assert!(is_attacked(sq("e5"), Side::First, OGI, &b)); // forward
-        assert!(is_attacked(sq("d5"), Side::First, OGI, &b)); // forward diagonal
-        assert!(is_attacked(sq("e3"), Side::First, OGI, &b)); // orthogonal backward
-        assert!(!is_attacked(sq("d3"), Side::First, OGI, &b)); // backward diagonal: no
+        for token in ["G", "+F", "+S", "+N", "+L"] {
+            let squares = [("e4", token)];
+            let b = board(&squares);
+            assert!(is_attacked(sq("e5"), Side::First, OGI, &b), "{token}"); // forward
+            assert!(is_attacked(sq("d5"), Side::First, OGI, &b), "{token}"); // forward diagonal
+            assert!(is_attacked(sq("e3"), Side::First, OGI, &b), "{token}"); // orthogonal backward
+            assert!(!is_attacked(sq("d3"), Side::First, OGI, &b), "{token}"); // backward diagonal: no
+            assert!(!is_attacked(sq("e6"), Side::First, OGI, &b), "{token}"); // a step, no slide
+        }
     }
 
     #[test]
-    fn tokin_attacks_as_gold_general_second_side() {
+    fn gold_mover_attacks_are_mirrored_for_the_second_side() {
         // Second's Tokin on e4: the vertical mirror — forward diagonals point
         // toward the lower ranks (d3, not d5).
-        let b = board(&[("e4", "t")]);
-        assert!(is_attacked(sq("e3"), Side::Second, OGI, &b)); // forward
-        assert!(is_attacked(sq("d3"), Side::Second, OGI, &b)); // forward diagonal
-        assert!(is_attacked(sq("e5"), Side::Second, OGI, &b)); // orthogonal backward
-        assert!(!is_attacked(sq("d5"), Side::Second, OGI, &b)); // backward diagonal: no
+        for token in ["g", "+f", "+s", "+n", "+l"] {
+            let squares = [("e4", token)];
+            let b = board(&squares);
+            assert!(is_attacked(sq("e3"), Side::Second, OGI, &b), "{token}"); // forward
+            assert!(is_attacked(sq("d3"), Side::Second, OGI, &b), "{token}"); // forward diagonal
+            assert!(is_attacked(sq("e5"), Side::Second, OGI, &b), "{token}"); // orthogonal backward
+            assert!(!is_attacked(sq("d5"), Side::Second, OGI, &b), "{token}"); // backward diagonal: no
+        }
+    }
+
+    #[test]
+    fn free_gold_attacks_in_line_where_the_gold_general_steps() {
+        let b = board(&[("d4", "+G"), ("d6", "f")]);
+        assert!(is_attacked(sq("h8"), Side::First, OGI, &b)); // forward diagonal, to the edge
+        assert!(is_attacked(sq("a4"), Side::First, OGI, &b)); // orthogonal, to the edge
+        assert!(is_attacked(sq("d6"), Side::First, OGI, &b)); // the blocker itself
+        assert!(!is_attacked(sq("d7"), Side::First, OGI, &b)); // nothing beyond it
+        assert!(!is_attacked(sq("c3"), Side::First, OGI, &b)); // backward diagonal: no
+        assert!(!is_attacked(sq("a1"), Side::First, OGI, &b));
+    }
+
+    #[test]
+    fn dragon_and_horse_add_one_step_to_their_slide() {
+        let dragon = board(&[("d4", "+R")]);
+        assert!(is_attacked(sq("d8"), Side::First, OGI, &dragon)); // rook
+        assert!(is_attacked(sq("e5"), Side::First, OGI, &dragon)); // diagonal step
+        assert!(!is_attacked(sq("f6"), Side::First, OGI, &dragon)); // no diagonal slide
+        let horse = board(&[("d4", "+B")]);
+        assert!(is_attacked(sq("h8"), Side::First, OGI, &horse)); // bishop
+        assert!(is_attacked(sq("d5"), Side::First, OGI, &horse)); // orthogonal step
+        assert!(!is_attacked(sq("d6"), Side::First, OGI, &horse)); // no orthogonal slide
+    }
+
+    #[test]
+    fn silver_lance_and_ogi_knight_attack_forward() {
+        let silver = board(&[("e4", "S")]);
+        assert!(is_attacked(sq("e5"), Side::First, OGI, &silver));
+        assert!(is_attacked(sq("d3"), Side::First, OGI, &silver)); // backward diagonal
+        assert!(!is_attacked(sq("e3"), Side::First, OGI, &silver)); // not straight back
+        assert!(!is_attacked(sq("d4"), Side::First, OGI, &silver)); // not sideways
+        let lance = board(&[("e4", "l"), ("e2", "F")]);
+        assert!(is_attacked(sq("e3"), Side::Second, OGI, &lance));
+        assert!(is_attacked(sq("e2"), Side::Second, OGI, &lance));
+        assert!(!is_attacked(sq("e1"), Side::Second, OGI, &lance)); // blocked
+        assert!(!is_attacked(sq("e5"), Side::Second, OGI, &lance)); // never backward
+        let knight = board(&[("e4", "N"), ("e5", "f"), ("d5", "f"), ("f5", "f")]);
+        assert!(is_attacked(sq("d6"), Side::First, OGI, &knight)); // it leaps
+        assert!(is_attacked(sq("f6"), Side::First, OGI, &knight));
+        assert!(!is_attacked(sq("c5"), Side::First, OGI, &knight)); // not the chess Knight's
+        assert!(!is_attacked(sq("d2"), Side::First, OGI, &knight)); // nor backward
+    }
+
+    #[test]
+    fn an_ogi_piece_attacks_exactly_where_it_captures() {
+        // Every ōgi piece captures as it moves: on any board, what a piece
+        // attacks is what the generator lets it take.
+        use crate::movement::generate::piece_destinations;
+
+        let mut seed: u32 = 0x9E37_79B9;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for token in OGI_TOKENS {
+            for lower in [false, true] {
+                let token = if lower {
+                    token.to_lowercase()
+                } else {
+                    token.to_owned()
+                };
+                let side = if lower { Side::Second } else { Side::First };
+                for from in Square::all() {
+                    // A scattering of blockers of both sides around the piece.
+                    let mut cells: Vec<(Square, Piece)> = vec![(from, piece(&token))];
+                    for square in Square::all() {
+                        if square != from && next() % 5 == 0 {
+                            let blocker = if next() % 2 == 0 { "F" } else { "f" };
+                            cells.push((square, piece(blocker)));
+                        }
+                    }
+                    let b = |s: Square| cells.iter().find(|(c, _)| *c == s).map(|(_, p)| *p);
+                    for target in Square::all() {
+                        if target == from {
+                            continue;
+                        }
+                        // The same board, an enemy standing on the target.
+                        let enemy = if lower { piece("F") } else { piece("f") };
+                        let with_target = |s: Square| if s == target { Some(enemy) } else { b(s) };
+                        let occupancy = |s: Square| with_target(s).map(Piece::side);
+                        let takes = piece_destinations(piece(&token), OGI, from, occupancy)
+                            .contains(&target);
+                        assert_eq!(
+                            attacks_from(from, OGI, target, with_target),
+                            takes,
+                            "{token} {from} -> {target}"
+                        );
+                        assert_eq!(
+                            attackers_of(target, side, OGI, with_target).contains(&from),
+                            takes,
+                            "{token} {from} -> {target} (attackers_of)"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -526,9 +649,11 @@ mod tests {
         // The two public readings are one relation: for every ordered pair of
         // squares, membership in `attackers_of` is `attacks_from`.
         let b = board(&[
-            ("d4", "I"),
-            ("e6", "T"),
+            ("d4", "+G"),
+            ("e6", "+F"),
             ("c3", "F"),
+            ("b2", "N"),
+            ("g3", "+B"),
             ("f2", "R"),
             ("g7", "b"),
             ("a8", "k^"),

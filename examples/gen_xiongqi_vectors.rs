@@ -227,7 +227,7 @@ fn legality_cases() -> Vec<LegalityCase> {
         },
         LegalityCase {
             id: "legality.xiongqi-soldier-promotes-to-knight",
-            note: "the same Soldier on the same square promotes to a Knight instead — proving the choice is real and not a fixed transformation (contrast the ōgi Fu, whose Tokin promotion is forced and actorless)",
+            note: "the same Soldier on the same square promotes to a Knight instead — proving the choice is real and not a fixed transformation",
             position: "8/3S4/8/g^7/8/8/8/4G^3 / C/c",
             half_move: mv_actor("d7", "d8", "knight"),
             expect_legal: true,

@@ -1,5 +1,7 @@
 //! Canonical PMN — the correspondence with the Ply content, checked against the
-//! rules document (*SEI Rules Document — Sanki*, `sashite.sanki.kernel/1`).
+//! rules document (*SEI Rules Document — Sanki*) — for ōgi, as its revision
+//! note announces for `sashite.sanki.kernel/2`: the actor suffix names the
+//! `+`-marked target, and every demoted piece has its capture suffix.
 //!
 //! Two sources of moves:
 //!
@@ -45,9 +47,49 @@ fn cased(piece: Piece) -> char {
     }
 }
 
-/// Piece Identity without the transient state markers.
-fn identity(piece: Piece) -> (char, bool, bool) {
-    (cased(piece), piece.is_royal(), piece.epin().is_derived())
+/// Piece Identity without the transient state markers: in chess and xiongqi
+/// every state is transient; in ōgi the state `+` is the promotion, which is
+/// the piece.
+fn identity(piece: Piece, variant: Variant) -> (char, bool, bool, bool) {
+    (
+        cased(piece),
+        piece.is_royal(),
+        piece.epin().is_derived(),
+        variant == Variant::Ogi && piece.is_enhanced(),
+    )
+}
+
+/// The foot-soldier that double-steps and promotes on the last rank: the
+/// chess Pawn, the xiongqi Soldier.
+fn is_pawn_like(piece: Piece, variant: Variant) -> bool {
+    matches!(
+        (variant, piece.kind_letter()),
+        (Variant::Chess, 'P') | (Variant::Xiongqi, 'S')
+    )
+}
+
+/// Ranks to the mover's last rank: 0 on it.
+fn ranks_to_go(side: Side, square: Square) -> u8 {
+    match side {
+        Side::First => 7 - square.rank(),
+        Side::Second => square.rank(),
+    }
+}
+
+/// `rules-of-ogi.md` § Promotion: the three farthest ranks.
+fn in_ogi_zone(side: Side, square: Square) -> bool {
+    ranks_to_go(side, square) < 3
+}
+
+/// An unpromoted ōgi piece that would never move again from `square`.
+fn ogi_stuck(piece: Piece, square: Square) -> bool {
+    let to_go = ranks_to_go(piece.side(), square);
+    !piece.is_enhanced()
+        && match piece.kind_letter() {
+            'F' | 'L' => to_go == 0,
+            'N' => to_go <= 1,
+            _ => false,
+        }
 }
 
 fn hand(position: &Position, side: Side) -> BTreeMap<String, usize> {
@@ -121,7 +163,10 @@ fn expected_pmn(before: &Position, mv: &Move, after: &Position) -> (String, &'st
             } else if !enemy_off_dst.is_empty() {
                 assert!(enemy_off_dst.len() == 1 && captured.is_none());
                 captured = Some(enemy_off_dst[0].1);
-                assert!(mover.is_foot_soldier() && captured.unwrap().is_foot_soldier());
+                assert!(
+                    is_pawn_like(mover, mover_variant)
+                        && is_pawn_like(captured.unwrap(), victim_variant)
+                );
                 ('~', "E3 en passant")
             } else if captured.is_some() {
                 ('+', "E1 capture")
@@ -129,42 +174,62 @@ fn expected_pmn(before: &Position, mv: &Move, after: &Position) -> (String, &'st
                 ('-', "E1 quiet")
             };
             let mut out = format!("{from}{operator}{to}");
-            // Actor suffix: iff the move promotes.
-            let last_rank = match mover_side {
-                Side::First => 7,
-                Side::Second => 0,
-            };
-            let promotes =
-                mover.is_foot_soldier() && to.rank() == last_rank && from.rank() != to.rank();
+            // Actor suffix: iff the move promotes — the piece that arrived is
+            // another piece than the one that left.
+            let promotes = identity(mover, mover_variant) != identity(arrived, mover_variant);
             if promotes {
-                assert_ne!(identity(mover), identity(arrived));
-                assert!(arrived.is_normal() && !arrived.is_royal());
-                let choice = matches!(mover_variant, Variant::Chess | Variant::Xiongqi);
-                match (choice, actor) {
-                    (true, Some(name)) => assert_eq!(
-                        name.letter_for(mover_variant),
-                        Some(cased(arrived).to_ascii_uppercase())
-                    ),
-                    (false, None) => assert_eq!(cased(arrived).to_ascii_uppercase(), 'T'),
-                    _ => panic!("actor named exactly when the variant lists several targets"),
-                }
+                assert!(!arrived.is_royal() && !mover.is_royal());
+                let name = actor.as_ref().expect("a promotion is named");
                 out.push('=');
-                out.push(cased(arrived));
+                match mover_variant {
+                    Variant::Chess | Variant::Xiongqi => {
+                        // On the last rank, to a target the mover chose.
+                        assert!(is_pawn_like(mover, mover_variant));
+                        assert!(ranks_to_go(mover_side, *to) == 0 && from.rank() != to.rank());
+                        assert!(arrived.is_normal());
+                        assert_eq!(
+                            name.letter_for(mover_variant),
+                            Some(cased(arrived).to_ascii_uppercase())
+                        );
+                        out.push(cased(arrived));
+                    }
+                    Variant::Ogi => {
+                        // In the zone, to the promoted form of the same letter.
+                        assert!(mover.is_normal() && arrived.is_enhanced());
+                        assert_eq!(cased(mover), cased(arrived));
+                        assert!(in_ogi_zone(mover_side, *from) || in_ogi_zone(mover_side, *to));
+                        assert_eq!(
+                            name.promoted_letter_for(Variant::Ogi),
+                            Some(cased(arrived).to_ascii_uppercase())
+                        );
+                        out.push('+');
+                        out.push(cased(arrived));
+                    }
+                }
                 effect = if operator == '+' {
                     "E4 promotion (capture)"
                 } else {
                     "E4 promotion"
                 };
             } else {
-                assert_eq!(
-                    identity(mover),
-                    identity(arrived),
-                    "markers are recompositions"
-                );
                 assert!(actor.is_none());
+                // Where a promotion is mandatory, the move promoted.
+                match mover_variant {
+                    Variant::Chess | Variant::Xiongqi => assert!(
+                        !(is_pawn_like(mover, mover_variant) && ranks_to_go(mover_side, *to) == 0)
+                    ),
+                    Variant::Ogi => {
+                        assert!(!ogi_stuck(arrived, *to), "a forced promotion was declined");
+                        if in_ogi_zone(mover_side, *from) || in_ogi_zone(mover_side, *to) {
+                            *DECLINED.lock().unwrap() += u64::from(
+                                !mover.is_enhanced() && !mover.is_royal() && operator != '~',
+                            );
+                        }
+                    }
+                }
             }
-            // Capture suffix: iff the token entering the hand differs from the
-            // victim's bare letter.
+            // Capture suffix: iff the token entering the hand is another piece
+            // than the victim — its letter, its case, or (ōgi) its promotion.
             match captured {
                 Some(victim) => {
                     assert_eq!(my_gain.len(), 1, "one token enters the capturer's hand");
@@ -173,19 +238,16 @@ fn expected_pmn(before: &Position, mv: &Move, after: &Position) -> (String, &'st
                     let expected_token =
                         expected_hand_token(victim, mover_variant, victim_variant, mover_side);
                     assert_eq!(*token, expected_token.to_string());
-                    if *token != cased(victim).to_string() {
+                    let demoted = victim_variant == Variant::Ogi && victim.is_enhanced();
+                    if *token != cased(victim).to_string() || demoted {
                         assert!(
-                            mover_variant == Variant::Ogi
-                                || cased(victim).eq_ignore_ascii_case(&'T'),
-                            "an ōgi capturer always mutates; others only demote a tokin"
+                            mover_variant == Variant::Ogi || demoted,
+                            "an ōgi capturer always mutates; others only demote"
                         );
                         out.push('/');
                         out.push_str(token);
                     } else {
-                        assert!(
-                            mover_variant != Variant::Ogi
-                                && !cased(victim).eq_ignore_ascii_case(&'T')
-                        );
+                        assert!(mover_variant != Variant::Ogi);
                     }
                 }
                 None => assert!(my_gain.is_empty()),
@@ -203,10 +265,8 @@ fn expected_hand_token(
     victim_variant: Variant,
     capturer_side: Side,
 ) -> char {
-    let mut base = cased(victim);
-    if base.eq_ignore_ascii_case(&'T') {
-        base = if base.is_ascii_uppercase() { 'F' } else { 'f' };
-    }
+    // The state is stripped — which, for an ōgi piece, is its demotion.
+    let base = cased(victim);
     match capturer {
         Variant::Chess | Variant::Xiongqi => base,
         Variant::Ogi => {
@@ -226,6 +286,9 @@ fn expected_hand_token(
     }
 }
 
+/// Ōgi moves that could have promoted and did not (the choice is exercised).
+static DECLINED: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+
 /// Every check on one legal move; returns the effect's name for the tally.
 fn check(before: &Position, mv: &Move) -> &'static str {
     let after = engine::apply(before, mv).expect("a legal move applies");
@@ -243,9 +306,31 @@ fn check(before: &Position, mv: &Move) -> &'static str {
         "{derived}"
     );
     for other in other_spellings(&derived) {
+        // One content, one string. A spelling that reads as this very content
+        // is refused, and told what the canonical string is. The only other
+        // content a spelling can reach is the same displacement with an ōgi
+        // promotion declined (its `=` suffix dropped) — another move, with a
+        // canonical string of its own.
+        let read = pmn::from_pmn(before, &other);
+        let same = read.as_ref() == Ok(mv);
+        let declined = before.active_variant() == Variant::Ogi
+            && matches!(
+                (mv, &read),
+                (
+                    Move::Board { from, to, actor: Some(_) },
+                    Ok(Move::Board { from: f, to: t, actor: None }),
+                ) if from == f && to == t
+            );
         match pmn::parse_canonical(before, &other) {
-            Ok(_) => panic!("{other} accepted beside {derived}"),
-            Err(PmnError::NotCanonical { canonical }) => assert_eq!(canonical, derived),
+            Ok(_) => assert!(declined, "{other} accepted beside {derived}"),
+            Err(PmnError::NotCanonical { canonical }) => {
+                if same {
+                    assert_eq!(canonical, derived, "{other}");
+                } else {
+                    assert!(declined, "{other} reads as another content than {derived}");
+                    assert_ne!(canonical, derived);
+                }
+            }
             Err(_) => {}
         }
     }
@@ -286,7 +371,6 @@ fn corpus_vectors_derive_and_round_trip() {
     let pinned: BTreeMap<&str, &str> = [
         ("legality.quiet-move-rook-a1-a4", "a1-a4"),
         ("legality.kingside-castling-e1-g1", "e1~g1"),
-        ("legality.ogi-kingside-castling-e1-g1", "e1~g1"),
         ("legality.xiongqi-kingside-castling-e1-g1", "e1~g1"),
         (
             "legality.en-passant-executed-the-taken-pawn-leaves-b4",
@@ -296,11 +380,25 @@ fn corpus_vectors_derive_and_round_trip() {
             "legality.promotion-pawn-a7-a8-to-queen-gives-check",
             "a7-a8=Q",
         ),
-        ("legality.fu-drop-gi-no-double-step-prefix", "F*e4"),
+        ("legality.fu-drop-gi-enters-bare", "F*e4"),
+        ("legality.ogi-rook-drop", "R*d3"),
         (
             "legality.insufficiency-ogi-capture-fills-the-hand",
             "e1+d1/F",
         ),
+        ("legality.ogi-promotion-entering-the-zone", "d5-d6=+S"),
+        ("legality.ogi-promotion-declined", "d5-d6"),
+        (
+            "legality.ogi-second-player-promotes-on-ranks-3-to-1",
+            "d4-d3=+s",
+        ),
+        ("legality.ogi-capture-demotes-the-promoted-piece", "d1+d4/R"),
+        ("legality.ogi-capture-by-promotion", "d1+d8=+R/L"),
+        (
+            "legality.chess-ogi-ogi-captures-a-chess-piece-as-a-fu",
+            "d1+d4/F",
+        ),
+        ("legality.chess-ogi-chess-captures-a-free-gold", "d1+d4/g"),
     ]
     .into_iter()
     .collect();
@@ -376,7 +474,9 @@ fn random_games_on_every_pairing() {
             }
         }
     }
-    eprintln!("moves checked by effect: {tally:?}");
+    let declined = *DECLINED.lock().unwrap();
+    eprintln!("moves checked by effect: {tally:?}; ōgi promotions declined: {declined}");
+    assert!(declined > 0, "no ōgi promotion was ever declined");
     // En passant is rare in random play; the corpus covers it (four vectors,
     // the xiongqi lateral one included).
     for effect in [

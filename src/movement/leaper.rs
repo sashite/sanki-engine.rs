@@ -1,8 +1,9 @@
 //! Leapers: pure geometry of pieces that jump to fixed-offset squares, **without
 //! blocking** (they leap over intermediate pieces).
 //!
-//! Used by the Knight (chess, ōgi) and the "knight" component of the Princess and
-//! the Empress (combined with a slider in the dispatch).
+//! Used by the Knight (chess, xiongqi), by the ōgi Knight (its two forward
+//! leaps) and by the "knight" component of the Empress (combined with a slider
+//! in the dispatch).
 //!
 //! Since a leaper cannot be blocked, [`attacks`] is purely geometric: it needs no
 //! occupancy view (only the destination square matters). [`destinations`] needs

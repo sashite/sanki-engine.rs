@@ -8,8 +8,8 @@
 //! - **Fu** (ōgi): **never** captures en passant (it only captures straight).
 //!
 //! The **victim** is any enemy foot-soldier that just played the double step,
-//! hence carrying the diminished `-` marker (`-P`, `-S` or — in cross-variant
-//! play — `-F`). Since both double steps advance straight, the victim's square is
+//! hence carrying the diminished `-` marker (`-P` or `-S`; the ōgi Fu has no
+//! double step, hence is never a victim). Since both double steps advance straight, the victim's square is
 //! deduced uniformly: one rank **beyond** the destination square, in the
 //! opponent's marching direction — `to.offset(0, forward(side.flip()))`.
 //!
@@ -124,6 +124,8 @@ mod tests {
     const OGI_CHESS: VariantAssignment = VariantAssignment::new(Variant::Ogi, Variant::Chess);
     const XIONGQI_CHESS: VariantAssignment =
         VariantAssignment::new(Variant::Xiongqi, Variant::Chess);
+    const CHESS_XIONGQI: VariantAssignment =
+        VariantAssignment::new(Variant::Chess, Variant::Xiongqi);
 
     fn sq(s: &str) -> Square {
         Square::parse(s).expect("valid square")
@@ -189,13 +191,19 @@ mod tests {
     }
 
     #[test]
-    fn cross_chess_pawn_takes_ogi_fu() {
-        // White chess pawn e5 takes a diminished black ōgi Fu d5 (`-f`).
-        let b = board(&[("e5", "P"), ("d5", "-f")]);
-        assert_eq!(
-            en_passant_capture(CHESS_OGI, Side::First, sq("e5"), sq("d6"), &b),
-            Some(sq("d5"))
-        );
+    fn an_ogi_fu_is_never_taken_en_passant() {
+        // The Fu has no double step, hence no diminished state — a
+        // chess Pawn beside one takes nothing on the square behind it, whatever
+        // the token spells.
+        for fu in ["f", "-f", "+f"] {
+            let squares = [("e5", "P"), ("d5", fu)];
+            let b = board(&squares);
+            assert_eq!(
+                en_passant_capture(CHESS_OGI, Side::First, sq("e5"), sq("d6"), &b),
+                None,
+                "{fu}"
+            );
+        }
     }
 
     #[test]
@@ -256,21 +264,23 @@ mod tests {
         // A foreign token — the derivation marker between two different
         // variants — is no Pawn, whatever its letter; nor is a letter of the
         // other camp's vocabulary.
+        // (Chess against xiongqi, where a Pawn does take a marked Soldier.)
+        let takes = |capturer: &'static str, victim: &'static str| {
+            let squares = [("e5", capturer), ("d5", victim)];
+            en_passant_capture(
+                CHESS_XIONGQI,
+                Side::First,
+                sq("e5"),
+                sq("d6"),
+                board(&squares),
+            )
+        };
+        assert_eq!(takes("P", "-s"), Some(sq("d5")));
         for capturer in ["P'", "F", "S"] {
-            let squares = [("e5", capturer), ("d5", "-f")];
-            assert_eq!(
-                en_passant_capture(CHESS_OGI, Side::First, sq("e5"), sq("d6"), board(&squares)),
-                None,
-                "{capturer}"
-            );
+            assert_eq!(takes(capturer, "-s"), None, "{capturer}");
         }
-        for victim in ["-f'", "-p", "-s"] {
-            let squares = [("e5", "P"), ("d5", victim)];
-            assert_eq!(
-                en_passant_capture(CHESS_OGI, Side::First, sq("e5"), sq("d6"), board(&squares)),
-                None,
-                "{victim}"
-            );
+        for victim in ["-s'", "-p", "-f", "s", "+s"] {
+            assert_eq!(takes("P", victim), None, "{victim}");
         }
         // Between two variants of one style the marker is silent.
         let b = board(&[("e5", "P'"), ("d5", "-p'")]);

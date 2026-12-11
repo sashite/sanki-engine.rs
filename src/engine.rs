@@ -35,11 +35,13 @@ use crate::domain::outcome::{IllegalReason, Verdict};
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
-use crate::domain::variant::Variant;
+use crate::domain::variant::{Variant, VariantAssignment};
 use crate::legality::check::in_check;
 use crate::legality::drops::is_droppable;
+use crate::legality::promotion::in_zone;
 use crate::legality::resolve::resolve;
 use crate::movement::generate::piece_destinations;
+use crate::movement::kind::is_foot_soldier;
 use crate::position::Position;
 use crate::terminal::dead_position::is_dead_position;
 use crate::terminal::legal_set::{has_full_legal_move, has_pseudo_legal_move};
@@ -62,10 +64,12 @@ const LAST_RANK: u8 = Square::RANK_COUNT - 1;
 #[inline]
 fn resets_move_limit(position: &Position, effect: &Effect) -> bool {
     match effect {
-        Effect::Board { from, captured, .. } => {
-            clock_resets(position.piece_at(*from), captured.is_some())
-        }
-        Effect::Castle(_) | Effect::Drop { .. } => clock_resets(None, false),
+        Effect::Board { from, captured, .. } => clock_resets(
+            position.variants(),
+            position.piece_at(*from),
+            captured.is_some(),
+        ),
+        Effect::Castle(_) | Effect::Drop { .. } => false,
     }
 }
 
@@ -185,12 +189,15 @@ pub fn status(position: &Position) -> Verdict {
 /// passant, whose landing square is always adjacent), and every hand drop in ōgi
 /// — then filtered through [`validate`], so the result contains only fully legal
 /// moves; in particular a mating Fu drop (uchifuzume) is excluded. Promotions
-/// are expanded per target in chess and xiongqi (the actor
-/// names the piece) and left implicit in ōgi (automatic).
+/// are expanded: per target in chess and xiongqi (the actor names the piece);
+/// in ōgi, a qualifying move is listed twice — without an actor (the mover does
+/// not promote) and with the promoted form's name — and once where the
+/// promotion is forced.
 #[must_use]
 pub fn legal_moves(position: &Position) -> Vec<Move> {
     let side = position.active_side();
     let variant = position.active_variant();
+    let variants = position.variants();
     let mut moves = Vec::new();
 
     for from in Square::all() {
@@ -201,29 +208,13 @@ pub fn legal_moves(position: &Position) -> Vec<Move> {
             continue;
         }
         for to in candidate_destinations(position, from, piece) {
-            if piece.is_foot_soldier()
-                && on_last_rank(side, to)
-                && to.rank() != from.rank()
-                && variant != Variant::Ogi
-            {
-                for name in promotion_actors(variant) {
-                    if let Ok(actor) = ActorName::parse(name) {
-                        let mv = Move::Board {
-                            from,
-                            to,
-                            actor: Some(actor),
-                        };
-                        if resolve_full(position, &mv).is_ok() {
-                            moves.push(mv);
-                        }
-                    }
-                }
-            } else {
-                let mv = Move::Board {
-                    from,
-                    to,
-                    actor: None,
-                };
+            // The contents this displacement can take: without an actor, and
+            // with each actor its promotion rule could name. `resolve` is the
+            // judge — it refuses the actor a move cannot carry, and the bare
+            // content where the promotion is forced.
+            let named = promotion_actors(variants, piece, from, to).map(Some);
+            for actor in core::iter::once(None).chain(named) {
+                let mv = Move::Board { from, to, actor };
                 if resolve_full(position, &mv).is_ok() {
                     moves.push(mv);
                 }
@@ -235,21 +226,18 @@ pub fn legal_moves(position: &Position) -> Vec<Move> {
         // A drop is named by its piece, not by the held token: two droppable
         // tokens of one letter (`F` and `F'`, between two ōgi players) are one
         // drop, listed once.
-        let mut named: Vec<&'static str> = Vec::new();
+        let mut named: Vec<ActorName> = Vec::new();
         for (piece, count) in position.hand(side) {
-            if count == 0 || !is_droppable(piece, position.variants()) {
+            if count == 0 || !is_droppable(piece, variants) {
                 continue;
             }
-            let Some(name) = ogi_drop_name(piece) else {
+            let Some(actor) = ActorName::for_letter(variant, piece.kind_letter()) else {
                 continue;
             };
-            if named.contains(&name) {
+            if named.contains(&actor) {
                 continue;
             }
-            named.push(name);
-            let Ok(actor) = ActorName::parse(name) else {
-                continue;
-            };
+            named.push(actor.clone());
             for to in Square::all() {
                 if position.piece_at(to).is_some() {
                     continue;
@@ -280,9 +268,11 @@ fn candidate_destinations(position: &Position, from: Square, piece: Piece) -> Ve
         push_unique(square, &mut tos);
     }
 
-    // Castling candidates (all three variants): the royal's c/g targets on its
-    // rank. `validate` filters out everything that is not a legal castling.
-    if matches!(piece.kind_letter(), 'K' | 'G') {
+    // Castling candidates (the variants that castle): the royal's c/g targets
+    // on its rank. `validate` filters out everything that is not a legal
+    // castling.
+    let variants = position.variants();
+    if piece.is_royal() && variants.variant_of_piece(piece).castles() {
         for file in [2u8, 6u8] {
             if let Some(square) = Square::new(file, from.rank()) {
                 push_unique(square, &mut tos);
@@ -290,7 +280,8 @@ fn candidate_destinations(position: &Position, from: Square, piece: Piece) -> Ve
         }
     }
 
-    if piece.is_foot_soldier() {
+    // A foot soldier's neighbours: en passant lands on one of them.
+    if is_foot_soldier(piece, variants) {
         for df in -1i8..=1 {
             for dr in -1i8..=1 {
                 if df == 0 && dr == 0 {
@@ -315,37 +306,56 @@ fn push_unique(square: Square, tos: &mut Vec<Square>) {
     }
 }
 
+/// The actor names a board move `from -> to` of `piece` could carry, by the
+/// promotion rule of the variant of its style — whether the move is legal with
+/// one of them is `resolve`'s to say:
+///
+/// - chess, xiongqi: a foot soldier reaching its last rank by a forward move
+///   names one of its targets;
+/// - ōgi: an unpromoted piece — any but the King — moving from or into its
+///   zone names its promoted form.
+///
+/// Most moves carry none: the squares are tested first, and nothing is
+/// allocated for them.
+fn promotion_actors(
+    variants: VariantAssignment,
+    piece: Piece,
+    from: Square,
+    to: Square,
+) -> impl Iterator<Item = ActorName> {
+    let variant = variants.variant_of_piece(piece);
+    let side = piece.side();
+    let targets: &'static [char] = match variant {
+        Variant::Chess | Variant::Xiongqi => {
+            let promotes = on_last_rank(side, to)
+                && to.rank() != from.rank()
+                && is_foot_soldier(piece, variants);
+            match (promotes, variant) {
+                (true, Variant::Chess) => &['Q', 'R', 'B', 'N'],
+                (true, Variant::Xiongqi) => &['R', 'N', 'B', 'E'],
+                _ => &[],
+            }
+        }
+        // The promoted form is the piece's own letter, under `+`.
+        Variant::Ogi => &[],
+    };
+    let promoted_form = (variant == Variant::Ogi
+        && !piece.is_enhanced()
+        && (in_zone(side, from) || in_zone(side, to)))
+    .then(|| ActorName::for_promoted(variant, piece.kind_letter()))
+    .flatten();
+    targets
+        .iter()
+        .filter_map(move |&letter| ActorName::for_letter(variant, letter))
+        .chain(promoted_form)
+}
+
 /// Whether `to` is on `side`'s promotion (last) rank.
 #[inline]
 const fn on_last_rank(side: Side, to: Square) -> bool {
     match side {
         Side::First => to.rank() == LAST_RANK,
         Side::Second => to.rank() == 0,
-    }
-}
-
-/// The promotion-target piece-names of a variant (empty for ōgi, whose promotion
-/// is automatic and carries no actor).
-#[inline]
-const fn promotion_actors(variant: Variant) -> &'static [&'static str] {
-    match variant {
-        Variant::Chess => &["queen", "rook", "bishop", "knight"],
-        Variant::Xiongqi => &["chariot", "knight", "bear", "empress"],
-        Variant::Ogi => &[],
-    }
-}
-
-/// The ōgi drop piece-name for a held piece, or `None` if it is not an ōgi
-/// droppable kind.
-#[inline]
-fn ogi_drop_name(piece: Piece) -> Option<&'static str> {
-    match piece.kind_letter() {
-        'F' => Some("fu"),
-        'R' => Some("rook"),
-        'B' => Some("bishop"),
-        'N' => Some("knight"),
-        'I' => Some("princess"),
-        _ => None,
     }
 }
 
@@ -489,21 +499,23 @@ mod tests {
 
     #[test]
     fn status_checkmate_with_inert_cross_variant_tray() {
-        // Regression: chess (first) vs ōgi (second), reached from a real game
-        // (1.Ne5-c6+ Kd8-e8 2.Qb8xc8#). White's hand carries an inert tray of
-        // captured-and-demoted ōgi pieces (`crate::capture` module doc: a
+        // Regression: chess (first) against ōgi (second). White's hand carries
+        // an inert tray of captured ōgi pieces (`crate::capture` module doc: a
         // chess capturer keeps the opponent's case, so the tray is cased as
         // Second even though it sits in First's hand). The second player, to
-        // move, has zero legal moves and stands in check — checkmate — but
-        // `status` once answered `Ongoing`, because unioning both hands let
-        // White's inert (Second-cased) tray count as Second's own droppable
-        // reserve.
-        let mated = pos("2Q1-k^br1/3+f1+f+f1/f1N4f/2f5/4P1P1/2PB4/+P+P1NK^+P2/R1B4R 4f2nbir/ j/W");
+        // move, has zero legal moves and stands in check on the back rank —
+        // checkmate — but `status` once answered `Ongoing`, because unioning
+        // both hands let White's inert (Second-cased) tray count as Second's
+        // own droppable reserve: a Fu or a Knight to interpose on rank 8.
+        let mated = pos("R6-k^/6ff/8/8/8/8/8/4K^3 2fn/ j/W");
         assert!(legal_moves(&mated).is_empty());
         assert_eq!(
             status(&mated),
             Verdict::decisive(Status::Checkmate, Side::Second)
         );
+        // Held by the ōgi player himself, the same pieces are an escape.
+        let alive = pos("R6-k^/6ff/8/8/8/8/8/4K^3 /2fn j/W");
+        assert_eq!(status(&alive), Verdict::Ongoing);
     }
 
     // The three regressions below close a reliability-review gap: every test
@@ -599,9 +611,9 @@ mod tests {
     }
 
     // Ōgi uchifuzume fixture (the kernel's): black King walled in on h8, white
-    // Rook g1 and Knight f6, a white Fu in hand. Dropping the Fu on h7 would
+    // Gold g6 and Knight f6, a white Fu in hand. Dropping the Fu on h7 would
     // deliver checkmate — illegal (uchifuzume); on h6 it is a quiet, legal drop.
-    const UCHIFUZUME: &str = "7k^/8/5N2/8/8/8/8/4K^1R1 F/ J/j";
+    const UCHIFUZUME: &str = "7k^/8/5NG1/8/8/8/8/4K^3 F/ J/j";
 
     #[test]
     fn validate_rejects_a_mating_fu_drop() {
@@ -649,12 +661,12 @@ mod tests {
     // First-side dropper. These confirm the same rule holds when the MATED
     // side plays chess or xiongqi, and when Second is the dropper.
 
-    const UCHIFUZUME_VS_CHESS: &str = "7k^/8/5N2/8/8/8/8/4K^1R1 F/ J/w";
-    const UCHIFUZUME_VS_XIONGQI: &str = "7g^/8/5N2/8/8/8/8/4K^1R1 F/ J/c";
+    const UCHIFUZUME_VS_CHESS: &str = "7k^/8/5NG1/8/8/8/8/4K^3 F/ J/w";
+    const UCHIFUZUME_VS_XIONGQI: &str = "7g^/8/5NG1/8/8/8/8/4K^3 F/ J/c";
     // Mirror of `UCHIFUZUME`: Second (ōgi) drops, mating First's chess King
-    // cornered on a1 (Rook b8 covers b1/b2, Knight c3 defends the drop square
-    // a2 -- the mirror of g1/f6 covering g7/g8/h7).
-    const UCHIFUZUME_SECOND_DROPPER: &str = "1r2k^3/8/8/8/8/2n5/8/K^7 /f j/W";
+    // cornered on a1 (Gold b3 covers b2 and defends the drop square a2,
+    // Knight c3 covers b1 -- the mirror of g6/f6 covering g7/h7 and g8).
+    const UCHIFUZUME_SECOND_DROPPER: &str = "4k^3/8/8/8/8/1gn5/8/K^7 /f j/W";
 
     #[test]
     fn validate_rejects_a_mating_fu_drop_against_a_chess_king() {
@@ -715,19 +727,57 @@ mod tests {
     }
 
     #[test]
-    fn legal_moves_enumerate_the_ogi_castle() {
-        // Ōgi castles as chess does (2026-07-27): e1->g1 must be enumerated,
-        // and applying it relocates the Rook to f1 (plain `R`, marker stripped).
-        use crate::domain::square::Square;
+    fn legal_moves_list_an_ogi_promotion_beside_the_move_it_is_chosen_on() {
+        let listed = |feen: &str, content: &str| legal_moves(&pos(feen)).contains(&mv(content));
+        // Entering the zone: the Silver may promote, or not — two moves.
+        let entering = "4k^3/8/8/3S4/8/8/8/4K^3 / J/j";
+        assert!(listed(entering, r#"["d5","d6",null]"#));
+        assert!(listed(entering, r#"["d5","d6","promotedsilver"]"#));
+        // Leaving it too; a step outside it, never.
+        let leaving = "4k^3/8/3S4/8/8/8/8/4K^3 / J/j";
+        assert!(listed(leaving, r#"["d6","c5",null]"#));
+        assert!(listed(leaving, r#"["d6","c5","promotedsilver"]"#));
+        let outside = "4k^3/8/8/8/3S4/8/8/4K^3 / J/j";
+        assert!(listed(outside, r#"["d4","d5",null]"#));
+        assert!(!listed(outside, r#"["d4","d5","promotedsilver"]"#));
+        // Forced: the Fu reaching the last rank is listed promoted, and only so.
+        let forced = "4k^3/5F2/8/8/8/8/8/4K^3 / J/j";
+        assert!(listed(forced, r#"["f7","f8","tokin"]"#));
+        assert!(!listed(forced, r#"["f7","f8",null]"#));
+        // A promoted piece and the King are listed once, without actor.
+        let promoted = "4k^3/8/3+S4/8/8/8/8/4K^3 / J/j";
+        let moves = legal_moves(&pos(promoted));
+        assert!(moves
+            .iter()
+            .all(|m| matches!(m, crate::domain::half_move::Move::Board { actor: None, .. })));
+        // Every listed move validates, and no move is listed twice.
+        for feen in [entering, leaving, outside, forced, promoted] {
+            let position = pos(feen);
+            let moves = legal_moves(&position);
+            for (i, m) in moves.iter().enumerate() {
+                assert_eq!(validate(&position, m), Ok(()), "{feen} {m:?}");
+                assert!(!moves[..i].contains(m), "{feen} lists {m:?} twice");
+            }
+        }
+    }
 
-        let position = pos("4k^3/8/8/8/8/8/8/4K^2+R / J/j");
-        let castle = mv("[\"e1\",\"g1\",null]");
-        assert!(legal_moves(&position).contains(&castle));
-        let next = apply(&position, &castle).expect("legal ōgi castling");
-        assert_eq!(next.to_feen(), "4k^3/8/8/8/8/8/8/5RK^1 / j/J");
-        assert!(next
-            .piece_at(Square::parse("f1").expect("sq"))
-            .is_some_and(|p| p.kind_letter() == 'R' && p.is_normal()));
+    #[test]
+    fn ogi_does_not_castle() {
+        // The ōgi King has no castling — e1->g1 is no move of his,
+        // beside a Rook in the corner or a Dragon (`+R` is ōgi's promoted
+        // Rook, not a castling right).
+        for feen in [
+            "4k^3/8/8/8/8/8/8/4K^2R / J/j",
+            "4k^3/8/8/8/8/8/8/4K^2+R / J/j",
+        ] {
+            let position = pos(feen);
+            let castle = mv("[\"e1\",\"g1\",null]");
+            assert!(!legal_moves(&position).contains(&castle), "{feen}");
+            assert!(validate(&position, &castle).is_err(), "{feen}");
+            // Both positions are canonical as written: the marker is the
+            // piece, no right to strip.
+            assert_eq!(position.to_feen(), feen);
+        }
     }
 
     #[test]

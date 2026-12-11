@@ -56,16 +56,8 @@ impl Piece {
         self.0.letter().as_char().to_ascii_uppercase()
     }
 
-    /// True if the piece is a **foot soldier** (the Pawn / Fu / Soldier class) —
-    /// the letters `P` / `F` / `S`, each exclusive to its variant. Notably used
-    /// by the 50-move rule.
-    #[inline]
-    #[must_use]
-    pub fn is_foot_soldier(self) -> bool {
-        matches!(self.kind_letter(), 'P' | 'F' | 'S')
-    }
-
-    /// *Enhanced* state (`+`) — e.g. double-step eligibility, castling right.
+    /// *Enhanced* state (`+`) — double-step eligibility and castling right in
+    /// chess and xiongqi, the **promotion** in ōgi.
     #[inline]
     #[must_use]
     pub fn is_enhanced(self) -> bool {
@@ -107,7 +99,7 @@ impl Piece {
     }
 
     /// The same piece **promoted** to the base letter `letter` (e.g. `'Q'`,
-    /// `'E'`, `'T'`): the type changes, but the **side** and the **derivation
+    /// `'E'`): the type changes, but the **side** and the **derivation
     /// status** (native/derived) are preserved, the state resets to normal, and
     /// the piece becomes non-terminal (a promoted piece is never royal). Returns
     /// `None` if `letter` is not a valid letter.
@@ -124,6 +116,14 @@ impl Piece {
         let l = Letter::try_from_char(cased).ok()?;
         let pin = Pin::new(l, side, State::Normal, false);
         Some(Self(self.0.with_pin(pin)))
+    }
+
+    /// The same piece under the **enhanced** state `+`, everything else kept —
+    /// in ōgi, its promoted form (`F` → `+F`, `R` → `+R`).
+    #[inline]
+    #[must_use]
+    pub fn enhanced(self) -> Self {
+        Self(self.0.with_pin(self.0.pin().enhanced()))
     }
 }
 
@@ -178,26 +178,8 @@ mod tests {
         assert_eq!(piece("g^").kind_letter(), 'G');
         assert_eq!(piece("p").kind_letter(), 'P');
         assert_eq!(piece("-s").kind_letter(), 'S');
-        assert_eq!(piece("t").kind_letter(), 'T');
-        assert_eq!(piece("I").kind_letter(), 'I');
+        assert_eq!(piece("+f").kind_letter(), 'F');
         assert_eq!(piece("e").kind_letter(), 'E');
-    }
-
-    #[test]
-    fn foot_soldiers() {
-        assert!(piece("P").is_foot_soldier());
-        assert!(piece("-P").is_foot_soldier());
-        assert!(piece("F").is_foot_soldier());
-        assert!(piece("f").is_foot_soldier());
-        assert!(piece("S").is_foot_soldier());
-        assert!(piece("-s").is_foot_soldier());
-        // The Tokin (promoted Fu) is no longer a foot soldier.
-        assert!(!piece("t").is_foot_soldier());
-        // Other pieces.
-        assert!(!piece("R").is_foot_soldier());
-        assert!(!piece("I").is_foot_soldier());
-        assert!(!piece("E").is_foot_soldier());
-        assert!(!piece("K^").is_foot_soldier());
     }
 
     #[test]
@@ -207,6 +189,16 @@ mod tests {
         assert!(piece("-P").is_diminished()); // pawn: en-passant vulnerable
         assert!(piece("P").is_normal());
         assert!(!piece("P").is_enhanced());
+    }
+
+    #[test]
+    fn enhanced_sets_the_state_and_keeps_the_rest() {
+        // The ōgi promotion: the same letter, the same side, under `+`.
+        assert_eq!(piece("F").enhanced(), piece("+F"));
+        assert_eq!(piece("r").enhanced(), piece("+r"));
+        // The derivation marker is kept; an enhanced piece stays as it is.
+        assert_eq!(piece("f'").enhanced(), piece("+f'"));
+        assert_eq!(piece("+G").enhanced(), piece("+G"));
     }
 
     #[test]

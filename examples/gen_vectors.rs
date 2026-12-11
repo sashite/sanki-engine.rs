@@ -42,6 +42,7 @@ use sashite_sanki_engine::domain::time_control::{Period, TimeControl};
 use sashite_sanki_engine::engine;
 use sashite_sanki_engine::kernel::state::SessionState;
 use sashite_sanki_engine::kernel::step::{step, StepResult};
+use sashite_sanki_engine::movement::kind::is_foot_soldier;
 use sashite_sanki_engine::position::Position;
 
 // ---------------------------------------------------------------------------
@@ -615,7 +616,9 @@ fn captures(pos: &Position, m: &Move) -> bool {
 /// True if `m` is a board move of a foot soldier (it resets the 50-move clock).
 fn is_foot_push(pos: &Position, m: &Move) -> bool {
     match m {
-        Move::Board { from, .. } => pos.piece_at(*from).is_some_and(|p| p.is_foot_soldier()),
+        Move::Board { from, .. } => pos
+            .piece_at(*from)
+            .is_some_and(|p| is_foot_soldier(p, pos.variants())),
         Move::Drop { .. } => false,
     }
 }

@@ -1,10 +1,11 @@
-//! Castling-rights marker (`+R` / `-R` / `R`) recomposition (all three
-//! variants — chess and ōgi Rooks, xiongqi Chariots; 2026-07-27).
+//! Castling-rights marker (`+R` / `-R` / `R`) recomposition, for the variants
+//! that castle — chess Rooks, xiongqi Chariots. Ōgi does not castle: its Rook
+//! bears no such marker, and its `+R` is the Dragon.
 //!
 //! A rook-class piece encodes its castling state in its prefix:
 //! - `R` — the right is **lost** (the Rook, or its royal, has moved) or was
-//!   **never held** (an ōgi Rook dropped from hand, a xiongqi Chariot born by
-//!   Soldier promotion); permanent;
+//!   **never held** (a Rook born by Pawn promotion, a Chariot born by Soldier
+//!   promotion); permanent;
 //! - `+R` — the right is **retained and the castling is immediately performable**
 //!   right now (FIDE conditions 3–6: squares between empty, royal not in check,
 //!   royal neither passes through nor lands on an attacked square);
@@ -17,11 +18,12 @@
 //! sub-state each ply — except it **strips the right to `R`** when this ply moved
 //! the royal (both Rooks of that side) or moved a piece onto a Rook origin
 //! (that square's marker). It never resurrects a lost right: a plain `R` is left
-//! untouched — in particular a dropped ōgi Rook or a promotion-born xiongqi
-//! Chariot arrives unmarked and stays unmarked.
+//! untouched — in particular a promotion-born Rook or Chariot arrives unmarked
+//! and stays unmarked.
 //!
-//! Only rook-class pieces ever bear `+R`/`-R` (ōgi's sole promoted form is the
-//! Tokin `T`; neither chess nor xiongqi prefixes a promotion). The recomputation
+//! Only the rook-class pieces of those variants ever bear `+R`/`-R` as a
+//! castling marker (neither chess nor xiongqi prefixes a promotion; ōgi does,
+//! and is not read here). The recomputation
 //! reuses [`crate::legality::castling::resolve_castling`], which gates on the
 //! `+R` marker, so performability is probed against a tentative board where the
 //! Rook is provisionally `+R`.
@@ -32,6 +34,7 @@ use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
 use crate::legality::castling::resolve_castling;
+use crate::movement::kind::Kind;
 use crate::position::{board, Position};
 use sashite_epin::Identifier as Epin;
 
@@ -50,7 +53,8 @@ const HOME_RANK_FIRST: u8 = 0;
 /// Home rank of the second player.
 const HOME_RANK_SECOND: u8 = Square::RANK_COUNT - 1;
 
-/// Returns `position` with castling markers recomputed (all three variants):
+/// Returns `position` with castling markers recomputed (the variants that
+/// castle):
 /// `+R`/`-R` for a rook-class piece that still holds the right (performable
 /// now, or transiently blocked), and `R` once the right is lost this ply.
 ///
@@ -61,6 +65,7 @@ const HOME_RANK_SECOND: u8 = Square::RANK_COUNT - 1;
 /// Both are unreachable on a well-formed Sanki position.
 pub fn recompose(position: &Position, effect: &Effect) -> Result<Position, CanonicalizeError> {
     let king_moved = king_moved_side(effect);
+    let variants = position.variants();
     let mut changes: Vec<(usize, Option<Epin>)> = Vec::new();
 
     for square in Square::all() {
@@ -69,13 +74,16 @@ pub fn recompose(position: &Position, effect: &Effect) -> Result<Position, Canon
         };
         let side = rook.side();
 
-        // Castling markers live only on rook-class pieces (the letter `R` in
-        // every variant: chess/ōgi Rook, xiongqi Chariot).
-        if rook.kind_letter() != 'R' {
-            continue;
-        }
         // A plain `R` has already lost the right; it is never resurrected.
         if !(rook.is_enhanced() || rook.is_diminished()) {
+            continue;
+        }
+        // Castling markers live only on the rook-class pieces of a variant
+        // that castles (the chess Rook, the xiongqi Chariot). An ōgi Rook
+        // bears none: its `+R` is the Dragon, which is no Rook.
+        if Kind::of_piece(rook, variants) != Some(Kind::Rook)
+            || !variants.variant_of_piece(rook).castles()
+        {
             continue;
         }
 
@@ -122,9 +130,7 @@ pub fn recompose(position: &Position, effect: &Effect) -> Result<Position, Canon
 /// Rooks.
 fn king_moved_side(effect: &Effect) -> Option<Side> {
     match effect {
-        Effect::Board { placed, .. } if matches!(placed.kind_letter(), 'K' | 'G') => {
-            Some(placed.side())
-        }
+        Effect::Board { placed, .. } if placed.is_royal() => Some(placed.side()),
         Effect::Castle(castling) => side_of_home_rank(castling.king_from.rank()),
         _ => None,
     }
@@ -178,7 +184,7 @@ fn castling_performable(position: &Position, side: Side, rook_square: Square) ->
 fn king_on_home(position: &Position, side: Side) -> bool {
     Square::new(KING_FILE, home_rank(side))
         .and_then(|home| position.piece_at(home))
-        .is_some_and(|piece| matches!(piece.kind_letter(), 'K' | 'G') && piece.belongs_to(side))
+        .is_some_and(|piece| piece.is_royal() && piece.belongs_to(side))
 }
 
 /// Whether `square` is a castling-origin square (an `a`- or `h`-file Rook square

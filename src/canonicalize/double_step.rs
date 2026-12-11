@@ -1,7 +1,11 @@
-//! Double-step marker (`+P` / `+F` / `+S`) recomposition.
+//! Double-step marker (`+P` / `+S`) recomposition.
 //!
-//! Every foot soldier (Pawn `P`, Fu `F`, Soldier `S`) starts on its home rank
+//! In the variants whose foot soldier double-steps — chess (Pawn `P`) and
+//! xiongqi (Soldier `S`) — every foot soldier starts on its home rank
 //! carrying the enhanced prefix `+`, marking eligibility for the double step.
+//! The ōgi Fu has no double step: its `+F` is the Tokin, another piece, which
+//! this recomposition never reads (a foot soldier is told by its kind,
+//! [`crate::movement::kind::is_foot_soldier`], not by its letter).
 //! Per the variant rules the prefix is **stripped on the foot soldier's first
 //! move** (single or double step) and **never returns** — and a *dropped* foot
 //! soldier enters without it, even onto the home rank.
@@ -24,6 +28,7 @@
 use crate::canonicalize::CanonicalizeError;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
+use crate::movement::kind::is_foot_soldier;
 use crate::position::{board, Position};
 use sashite_epin::Identifier as Epin;
 
@@ -41,6 +46,7 @@ const HOME_RANK_SECOND: u8 = Square::RANK_COUNT - 2;
 ///
 /// Both are unreachable on a well-formed Sanki position.
 pub fn recompose(position: &Position) -> Result<Position, CanonicalizeError> {
+    let variants = position.variants();
     let mut changes: Vec<(usize, Option<Epin>)> = Vec::new();
 
     for square in Square::all() {
@@ -49,9 +55,9 @@ pub fn recompose(position: &Position) -> Result<Position, CanonicalizeError> {
         };
         // Only a foot soldier still flagged eligible while off its home rank
         // needs correcting.
-        if piece.is_foot_soldier()
-            && piece.is_enhanced()
+        if piece.is_enhanced()
             && square.rank() != home_rank(piece.side())
+            && is_foot_soldier(piece, variants)
         {
             let epin = piece.epin();
             changes.push((

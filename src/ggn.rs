@@ -14,7 +14,10 @@
 //! system (the manifest's `variants.<v>.ggn`, *Rule System — Sanki*): the
 //! geometry of each piece, blocking, capture, the double step (keyed on the
 //! `+` state), *en passant* (keyed on the victim's `-` state) and castling
-//! (keyed on the rook's `+` state and the royal's non-check state). Everything
+//! (keyed on the rook's `+` state and the royal's non-check state) for the
+//! variants that have them; for ōgi, whose `+` state is the promotion, the
+//! geometry of each promoted form under its `+`-marked key, and the squares
+//! each piece in hand may be dropped on. Everything
 //! above it — royal safety, uchifuzume, promotion, the effects of a move, the
 //! terminations — is the kernel's (*Kernel — Sanki*), and everything the
 //! document says is checked against the engine by `tests/ggn_differential.rs`:
@@ -23,12 +26,10 @@
 //! engine's attack relation is exactly the GGN-derived one.
 //!
 //! One rule of the movement generator is deliberately **not** in the document:
-//! **nifu** (no second unpromoted Fu of a side on a file). GGN evaluates a QPI
-//! value by exact token equality, and a same-side Fu may stand on the file as
-//! `F`, `+F` or `-F`; a `deny` object admits one value per square, so the three
-//! cannot be denied together (GGN §7.3, *Limitation*). Nifu is therefore a
-//! kernel drop restriction parameterised by the manifest (`drops.nifu`), like
-//! uchifuzume — see the module test `nifu_is_not_in_the_document`.
+//! **nifu** (no second unpromoted Fu of a side on a file). It is a kernel drop
+//! restriction (*Kernel — Sanki* §I.5), parameterised by the manifest
+//! (`drops.nifu`), like uchifuzume — see the module test
+//! `nifu_is_not_in_the_document`.
 //!
 //! **QPI matching (normative for this export).** A QPI value in `must` / `deny`
 //! matches a piece iff the piece's QPI ([`qpi_in`]) — style letter and its
@@ -45,8 +46,13 @@ use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
 use crate::domain::variant::{Variant, VariantAssignment};
+use crate::legality::promotion::must_promote;
 use crate::movement::foot_soldier::crossed_river;
-use crate::movement::{forward, gold_directions, leaper, slider, stepper};
+use crate::movement::kind::Kind;
+use crate::movement::{
+    forward, gold_directions, lance_direction, leaper, ogi_knight_offsets, silver_directions,
+    slider, stepper,
+};
 use alloc_btree::{BTreeMap, Possibility};
 
 /// Deterministic, sorted containers for the document (serde emits keys in
@@ -142,8 +148,9 @@ fn cased(letter: char, side: Side) -> char {
 // Generation
 // ---------------------------------------------------------------------------
 
-/// A piece kind of a variant, with the states the variant lets it carry.
-struct Kind {
+/// A letter of a variant's vocabulary, with the states the variant lets it
+/// carry.
+struct Listed {
     letter: char,
     royal: bool,
     states: &'static [State],
@@ -158,11 +165,12 @@ enum State {
 }
 
 const N: &[State] = &[State::Normal];
+const NE: &[State] = &[State::Normal, State::Enhanced];
 const NED: &[State] = &[State::Normal, State::Enhanced, State::Diminished];
 const ND: &[State] = &[State::Normal, State::Diminished];
 
-const fn kind(letter: char, royal: bool, states: &'static [State], droppable: bool) -> Kind {
-    Kind {
+const fn kind(letter: char, royal: bool, states: &'static [State], droppable: bool) -> Listed {
+    Listed {
         letter,
         royal,
         states,
@@ -170,10 +178,13 @@ const fn kind(letter: char, royal: bool, states: &'static [State], droppable: bo
     }
 }
 
-/// The piece vocabulary of each variant: royals carry the check marker (`-`),
-/// rook-class pieces the castling right (`+`/`-`), foot-soldiers the double-step
-/// (`+`) and *en passant* (`-`) markers.
-fn kinds(variant: Variant) -> Vec<Kind> {
+/// The piece vocabulary of each variant, with the states a rule gives each
+/// letter. Royals carry the check marker (`-`). In chess and xiongqi,
+/// rook-class pieces carry the castling right (`+`/`-`) and foot-soldiers the
+/// double-step (`+`) and *en passant* (`-`) markers. In ōgi, which has
+/// neither, `+` is the promotion: every piece but the King has a promoted
+/// form, and only the unpromoted ones are in hand.
+fn kinds(variant: Variant) -> Vec<Listed> {
     match variant {
         Variant::Chess => vec![
             kind('K', true, ND, false),
@@ -185,12 +196,13 @@ fn kinds(variant: Variant) -> Vec<Kind> {
         ],
         Variant::Ogi => vec![
             kind('K', true, ND, false),
-            kind('I', false, N, true),
-            kind('R', false, NED, true),
-            kind('B', false, N, true),
-            kind('N', false, N, true),
-            kind('F', false, NED, true),
-            kind('T', false, N, false),
+            kind('G', false, NE, true),
+            kind('S', false, NE, true),
+            kind('N', false, NE, true),
+            kind('L', false, NE, true),
+            kind('B', false, NE, true),
+            kind('R', false, NE, true),
+            kind('F', false, NE, true),
         ],
         Variant::Xiongqi => vec![
             kind('G', true, ND, false),
@@ -232,7 +244,7 @@ pub fn document(variant: Variant) -> GgnDocument {
                     }
                 }
                 if k.droppable && state == State::Normal {
-                    let drops = drop_moves(side, k.letter);
+                    let drops = drop_moves(variant, side, k.letter);
                     if !drops.is_empty() {
                         sources.insert("*".to_owned(), drops);
                     }
@@ -311,48 +323,56 @@ fn step(dests: &mut Dests, from: Square, dirs: &[(i8, i8)]) {
 
 fn board_moves(variant: Variant, side: Side, letter: char, state: State, from: Square) -> Dests {
     let mut dests = Dests::new();
-    match letter {
-        'K' | 'G' => {
-            if letter == 'K' {
-                step(&mut dests, from, &stepper::KING);
-            } else {
-                // General (xiongqi): an orthogonal step onto an empty square, a
-                // capture at Chariot range.
-                for &(df, dr) in &slider::ORTHOGONAL {
-                    if let Some(to) = from.offset(df, dr) {
-                        push(&mut dests, to, must(&[(to, "empty")]));
+    // What the token is: the engine's own reading of (variant, letter, `+`).
+    let Some(kind) = Kind::of(variant, letter, state == State::Enhanced) else {
+        return dests;
+    };
+    match kind {
+        Kind::King => step(&mut dests, from, &stepper::KING),
+        Kind::General => {
+            // General (xiongqi): an orthogonal step onto an empty square, a
+            // capture at Chariot range.
+            for &(df, dr) in &slider::ORTHOGONAL {
+                if let Some(to) = from.offset(df, dr) {
+                    push(&mut dests, to, must(&[(to, "empty")]));
+                }
+                for (to, path) in ray(from, df, dr) {
+                    let mut p = Possibility::default();
+                    for sq in &path {
+                        p.must.insert(sq.to_string(), "empty".to_owned());
                     }
-                    for (to, path) in ray(from, df, dr) {
-                        let mut p = Possibility::default();
-                        for sq in &path {
-                            p.must.insert(sq.to_string(), "empty".to_owned());
-                        }
-                        p.must.insert(to.to_string(), "enemy".to_owned());
-                        push(&mut dests, to, p);
-                    }
+                    p.must.insert(to.to_string(), "enemy".to_owned());
+                    push(&mut dests, to, p);
                 }
             }
-            // Castling: only a royal not in check (state Normal), from its
-            // origin square, toward a rook-class piece carrying `+`.
-            if state == State::Normal {
-                castling(&mut dests, variant, side, from);
-            }
         }
-        'Q' => slide(&mut dests, from, &slider::OCTILINEAR),
-        'R' => slide(&mut dests, from, &slider::ORTHOGONAL),
-        'B' => slide(&mut dests, from, &slider::DIAGONAL),
-        'N' => step(&mut dests, from, &leaper::KNIGHT),
-        'I' => {
-            slide(&mut dests, from, &slider::DIAGONAL);
-            step(&mut dests, from, &leaper::KNIGHT);
-        }
-        'E' => {
+        Kind::Queen => slide(&mut dests, from, &slider::OCTILINEAR),
+        Kind::Rook => slide(&mut dests, from, &slider::ORTHOGONAL),
+        Kind::Bishop => slide(&mut dests, from, &slider::DIAGONAL),
+        Kind::Knight => step(&mut dests, from, &leaper::KNIGHT),
+        Kind::Empress => {
             slide(&mut dests, from, &slider::ORTHOGONAL);
             step(&mut dests, from, &leaper::KNIGHT);
         }
-        'T' => step(&mut dests, from, &gold_directions(side)),
-        'P' | 'F' | 'S' => foot_soldier(&mut dests, variant, side, state, from),
-        _ => {}
+        Kind::FootSoldier => foot_soldier(&mut dests, variant, side, state, from),
+        Kind::Gold => step(&mut dests, from, &gold_directions(side)),
+        Kind::Silver => step(&mut dests, from, &silver_directions(side)),
+        Kind::Lance => slide(&mut dests, from, &lance_direction(side)),
+        Kind::OgiKnight => step(&mut dests, from, &ogi_knight_offsets(side)),
+        Kind::Dragon => {
+            slide(&mut dests, from, &slider::ORTHOGONAL);
+            step(&mut dests, from, &slider::DIAGONAL);
+        }
+        Kind::Horse => {
+            slide(&mut dests, from, &slider::DIAGONAL);
+            step(&mut dests, from, &slider::ORTHOGONAL);
+        }
+        Kind::FreeGold => slide(&mut dests, from, &gold_directions(side)),
+    }
+    // Castling, in the variants that castle: only a royal not in check (state
+    // Normal), from its origin square, toward a rook-class piece carrying `+`.
+    if kind.is_royal() && variant.castles() && state == State::Normal {
+        castling(&mut dests, variant, side, from);
     }
     dests
 }
@@ -388,13 +408,13 @@ fn castling(dests: &mut Dests, variant: Variant, side: Side, from: Square) {
     }
 }
 
-/// The `-`-marked foot-soldiers an opponent of `side` may field, in the three
-/// variants: the possible *en passant* victims.
-fn victims(side: Side) -> [String; 3] {
+/// The `-`-marked foot-soldiers an opponent of `side` may field — those of
+/// the variants whose foot-soldier double-steps: the possible *en passant*
+/// victims. An ōgi Fu is never one.
+fn victims(side: Side) -> [String; 2] {
     let opponent = side.flip();
     [
         format!("{}:-{}", cased('W', opponent), cased('P', opponent)),
-        format!("{}:-{}", cased('J', opponent), cased('F', opponent)),
         format!("{}:-{}", cased('C', opponent), cased('S', opponent)),
     ]
 }
@@ -409,8 +429,9 @@ fn foot_soldier(dests: &mut Dests, variant: Variant, side: Side, state: State, f
     if variant != Variant::Chess {
         push(dests, step1, must(&[(step1, "enemy")]));
     }
-    // Double step, `+` state only: both squares empty.
-    if state == State::Enhanced {
+    // Double step, `+` state only, in the variants that have it: both squares
+    // empty.
+    if state == State::Enhanced && variant.double_steps() {
         if let Some(step2) = step1.offset(0, fwd) {
             push(dests, step2, must(&[(step1, "empty"), (step2, "empty")]));
         }
@@ -456,16 +477,14 @@ fn foot_soldier(dests: &mut Dests, variant: Variant, side: Side, state: State, f
     }
 }
 
-/// Drops (ōgi): any empty square — for the Fu, never its own last rank (nifu
-/// is the kernel's, see the module documentation).
-fn drop_moves(side: Side, letter: char) -> Dests {
-    let last_rank = match side {
-        Side::First => Square::RANK_COUNT.saturating_sub(1),
-        Side::Second => 0,
-    };
+/// Drops (ōgi): any empty square the piece has a move from — never its own
+/// last rank for a Fu or a Lance, nor either of its last two for a Knight
+/// (nifu is the kernel's, see the module documentation).
+fn drop_moves(variant: Variant, side: Side, letter: char) -> Dests {
+    let kind = Kind::of(variant, letter, false);
     let mut dests = Dests::new();
     for to in Square::all() {
-        if letter == 'F' && to.rank() == last_rank {
+        if must_promote(kind, side, to) {
             continue;
         }
         push(&mut dests, to, must(&[(to, "empty")]));
@@ -621,10 +640,15 @@ mod tests {
         clippy::unwrap_used,
         clippy::expect_used,
         clippy::panic,
-        clippy::indexing_slicing
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects
     )]
 
     use super::*;
+
+    fn sq(name: &str) -> Square {
+        Square::parse(name).expect("valid square")
+    }
 
     #[test]
     fn documents_are_deterministic_and_non_empty() {
@@ -661,11 +685,13 @@ mod tests {
     }
 
     #[test]
-    fn en_passant_names_the_three_victim_classes() {
+    fn en_passant_names_the_victim_classes() {
+        // The foot-soldiers that advance two squares: the chess Pawn and the
+        // xiongqi Soldier. The ōgi Fu does not, and is no victim.
         let doc = document(Variant::Chess);
         let f6 = &doc["W:P"]["e5"]["f6"];
         let victims: Vec<&String> = f6.iter().filter_map(|p| p.must.get("f5")).collect();
-        assert_eq!(victims, vec!["w:-p", "j:-f", "c:-s"]);
+        assert_eq!(victims, vec!["w:-p", "c:-s"]);
     }
 
     fn piece(token: &str) -> Piece {
@@ -790,6 +816,94 @@ mod tests {
         assert!(possible_destinations(doc_of, piece("F"), pairing, e4, on_e4("F")).is_empty());
         assert!(possible_drops(doc_of, piece("F"), pairing, nothing).is_empty());
         assert!(!attacked(doc_of, e5, Side::First, pairing, on_e4("F")));
+    }
+
+    #[test]
+    fn an_ogi_piece_is_dropped_exactly_where_it_has_a_move() {
+        // The drop squares of a piece are the squares its own entries start
+        // from: every square for most, all but the last rank for the Fu and
+        // the Lance, all but the last two for the Knight.
+        let doc = document(Variant::Ogi);
+        let mut droppable = 0;
+        for (key, sources) in &doc {
+            let Some(drops) = sources.get("*") else {
+                continue;
+            };
+            droppable += 1;
+            let drop_squares: Vec<&String> = drops.keys().collect();
+            let move_squares: Vec<&String> = sources.keys().filter(|s| *s != "*").collect();
+            assert_eq!(drop_squares, move_squares, "{key}");
+            // A drop asks for an empty square, and nothing else.
+            for (to, possibilities) in drops {
+                assert_eq!(
+                    possibilities,
+                    &vec![must(&[(sq(to), "empty")])],
+                    "{key} {to}"
+                );
+            }
+        }
+        assert_eq!(droppable, 2 * 7);
+        let count = |key: &str| doc[key]["*"].len();
+        assert_eq!(count("J:F"), 56);
+        assert_eq!(count("J:L"), 56);
+        assert_eq!(count("J:N"), 48);
+        assert_eq!(count("j:n"), 48);
+        assert_eq!(count("J:G"), 64);
+        assert!(!doc["J:N"]["*"].contains_key("a7") && doc["J:N"]["*"].contains_key("a6"));
+        assert!(!doc["j:n"]["*"].contains_key("a2") && doc["j:n"]["*"].contains_key("a3"));
+    }
+
+    #[test]
+    fn ogi_promoted_forms_are_keyed_under_the_plus_state() {
+        let doc = document(Variant::Ogi);
+        // The four small promoted pieces move as the Gold General.
+        for key in ["J:+F", "J:+S", "J:+N", "J:+L"] {
+            let board: Vec<_> = doc["J:G"].iter().filter(|(s, _)| *s != "*").collect();
+            assert_eq!(doc[key].iter().collect::<Vec<_>>(), board, "{key}");
+        }
+        assert_ne!(doc["J:+G"], doc["J:G"]);
+        // The Free Gold slides where the Gold General steps; the Dragon and
+        // the Horse add one step to their slide.
+        assert!(doc["J:+G"]["d4"].contains_key("h8") && !doc["J:G"]["d4"].contains_key("f6"));
+        assert!(!doc["J:+G"]["d4"].contains_key("c3"));
+        assert!(doc["J:+R"]["d4"].contains_key("c3") && !doc["J:+R"]["d4"].contains_key("b2"));
+        assert!(doc["J:+B"]["d4"].contains_key("d5") && !doc["J:+B"]["d4"].contains_key("d6"));
+        // The Fu has one step, wherever it stands; the second player's goes
+        // down the board.
+        for rank in 1..=7 {
+            let from = format!("e{rank}");
+            let to = format!("e{}", rank + 1);
+            assert_eq!(
+                doc["J:F"][&from].keys().collect::<Vec<_>>(),
+                vec![&to],
+                "{from}"
+            );
+        }
+        assert_eq!(doc["j:f"]["e6"].keys().collect::<Vec<_>>(), vec!["e5"]);
+        assert!(!doc["J:F"].contains_key("e8"), "no move from the last rank");
+    }
+
+    #[test]
+    fn ogi_conditions_name_no_piece() {
+        // Neither castling nor en passant: every condition of the ōgi
+        // document is `empty` or `enemy`, and the King reaches no square two
+        // files away.
+        let doc = document(Variant::Ogi);
+        for (key, sources) in &doc {
+            for (from, dests) in sources {
+                for (to, possibilities) in dests {
+                    for p in possibilities {
+                        assert!(p.deny.is_empty(), "{key} {from} {to}");
+                        assert!(
+                            p.must.values().all(|v| v == "empty" || v == "enemy"),
+                            "{key} {from} {to}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(!doc["J:K^"]["e1"].contains_key("g1"));
+        assert!(!doc["J:K^"]["e1"].contains_key("c1"));
     }
 
     #[test]

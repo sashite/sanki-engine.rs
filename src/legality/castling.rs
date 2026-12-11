@@ -1,6 +1,6 @@
-//! Castling — resolution and legality (**all three variants**: chess and ōgi
-//! castle with their King, xiongqi with its General; deciders' ruling
-//! 2026-07-27, `rules-of-ogi.md` / `rules-of-xiongqi.md` § *Castling*).
+//! Castling — resolution and legality. Chess castles with its King and
+//! xiongqi with its General (`rules-of-chess.md` / `rules-of-xiongqi.md`
+//! § *Castling*); **ōgi does not castle** ([`Variant::castles`]).
 //!
 //! Castling is a royal + rook-class move in a single turn, following the FIDE
 //! mechanics. It is detected when the royal moves **two squares horizontally**
@@ -70,8 +70,8 @@ pub struct CastlingMove {
 ///
 /// `variants` is the pairing's assignment. The royal and the Rook are read by
 /// what it says they are ([`Kind::of_piece`]): the royal that castles is the
-/// mover's own variant's — the King `K` in chess and ōgi, the General `G` in
-/// xiongqi — and a token its variant's table does not list (a foreign one,
+/// mover's own variant's — the King `K` in chess, the General `G` in
+/// xiongqi; an ōgi mover never castles — and a token its variant's table does not list (a foreign one,
 /// between two different variants) neither castles nor is a castling partner.
 /// The royal castles from its plain state: marked in check (`-`), it does
 /// not. The opponent's pieces attack the royal's path each by the variant of
@@ -84,6 +84,10 @@ pub fn resolve_castling(
     king_to: Square,
     piece_at: impl Fn(Square) -> Option<Piece>,
 ) -> Option<CastlingMove> {
+    // Ōgi does not castle: its table has no castling possibility.
+    if !variants.variant_of(side).castles() {
+        return None;
+    }
     let rank = home_rank(side);
 
     // Conditions 1‑2 (royal part): the variant's royal, of the right side, on
@@ -159,8 +163,8 @@ const fn home_rank(side: Side) -> u8 {
     }
 }
 
-/// The castling royal's letter for `variant`: the King (`K`) in chess and ōgi,
-/// the General (`G`) in xiongqi.
+/// The royal's letter for `variant`: the King (`K`) in chess and ōgi, the
+/// General (`G`) in xiongqi.
 #[inline]
 pub(crate) const fn royal_letter(variant: Variant) -> char {
     match variant {
@@ -330,24 +334,37 @@ mod tests {
     }
 
     #[test]
-    fn ogi_kingside_castling_legal() {
-        // Ōgi castles exactly like chess (2026-07-27): King e1 + `+R` h1.
-        let b = board(&[("e1", "K^"), ("h1", "+R")]);
-        assert_eq!(
-            resolve_castling(
-                Side::First,
-                VariantAssignment::new(Variant::Ogi, Variant::Ogi),
-                sq("e1"),
-                sq("g1"),
-                &b
-            ),
-            Some(CastlingMove {
-                king_from: sq("e1"),
-                king_to: sq("g1"),
-                rook_from: sq("h1"),
-                rook_to: sq("f1"),
-            })
-        );
+    fn ogi_does_not_castle() {
+        // The ōgi King has no castling. Two squares toward a Rook in
+        // the corner is no move of his — nor toward a Dragon (`+R` is the
+        // promoted Rook in ōgi, not a castling right).
+        for rook in ["R", "+R"] {
+            let squares = [("e1", "K^"), ("h1", rook)];
+            let b = board(&squares);
+            assert_eq!(
+                resolve_castling(
+                    Side::First,
+                    VariantAssignment::new(Variant::Ogi, Variant::Ogi),
+                    sq("e1"),
+                    sq("g1"),
+                    &b
+                ),
+                None,
+                "{rook}"
+            );
+            // Nor against a variant that castles: the right is the mover's.
+            assert_eq!(
+                resolve_castling(
+                    Side::First,
+                    VariantAssignment::new(Variant::Ogi, Variant::Chess),
+                    sq("e1"),
+                    sq("g1"),
+                    &b
+                ),
+                None,
+                "{rook} against chess"
+            );
+        }
     }
 
     #[test]
@@ -426,7 +443,7 @@ mod tests {
     // --- Cross-variant scenarios (2026-07-31 reliability review) -----------
     //
     // Every test above pairs the castling side with an opponent of the SAME
-    // variant (chess/chess, ōgi/ōgi, xiongqi/xiongqi), except
+    // variant (chess/chess, xiongqi/xiongqi), except
     // `cross_variant_flying_general_blocks`. Conditions 4-6 call `is_attacked`
     // with the pairing, under which each opponent piece attacks by the
     // variant of its own style (not the castling side's), specifically so
@@ -439,27 +456,38 @@ mod tests {
     // pattern the opponent's variant does not share with the mover's.
 
     #[test]
-    fn cross_variant_ogi_king_blocked_by_flying_general_on_transit_square() {
-        // Ōgi King, kingside, against a Xiongqi opponent: the enemy General on
+    fn cross_variant_chess_king_blocked_by_flying_general_on_transit_square() {
+        // Chess King, kingside, against a Xiongqi opponent: the enemy General on
         // f8, with a clear f-file (7 squares, well within the 8x8 board's
         // unbounded slide), attacks the *transit* square f1 at Chariot range
         // (condition 5). This differs from `cross_variant_flying_general_blocks`
-        // (mover's own square e1 in check, condition 4, mover Chess) and from
+        // (mover's own square e1 in check, condition 4) and from
         // `xiongqi_flying_general_landing_file_refused` (landing square,
-        // condition 6, same-variant xiongqi/xiongqi): here the mover is ōgi,
-        // the attacked square is the square merely crossed, and the two sides
-        // play different variants.
+        // condition 6, same-variant xiongqi/xiongqi): here the attacked square
+        // is the square merely crossed, and the two sides play different
+        // variants.
         let b = board(&[("e1", "K^"), ("h1", "+R"), ("f8", "g^")]);
         assert_eq!(
             resolve_castling(
                 Side::First,
-                VariantAssignment::new(Variant::Ogi, Variant::Xiongqi),
+                VariantAssignment::new(Variant::Chess, Variant::Xiongqi),
                 sq("e1"),
                 sq("g1"),
                 &b
             ),
             None
         );
+        // Without the General the same castling is legal: the refusal above
+        // is his line, nothing else.
+        let clear = board(&[("e1", "K^"), ("h1", "+R"), ("a8", "g^")]);
+        assert!(resolve_castling(
+            Side::First,
+            VariantAssignment::new(Variant::Chess, Variant::Xiongqi),
+            sq("e1"),
+            sq("g1"),
+            &clear
+        )
+        .is_some());
     }
 
     #[test]
@@ -551,11 +579,12 @@ mod tests {
             resolve_castling(Side::First, pairing, sq("e1"), sq("g1"), &foreign_king).is_none()
         );
 
-        // Between two variants of one style the marker is silent: the Jade
-        // King of an ōgi composition castles as the King it spells.
-        let ogi = VariantAssignment::mirror(Variant::Ogi);
-        let jade = board(&[("e8", "k^'"), ("h8", "+r")]);
-        assert!(resolve_castling(Side::Second, ogi, sq("e8"), sq("g8"), &jade).is_some());
+        // Between two variants of one style the marker is silent (as on the
+        // Jade King of an ōgi composition): a chess King so marked castles
+        // as the King it spells.
+        let chess = VariantAssignment::mirror(Variant::Chess);
+        let marked = board(&[("e8", "k^'"), ("h8", "+r")]);
+        assert!(resolve_castling(Side::Second, chess, sq("e8"), sq("g8"), &marked).is_some());
     }
 
     #[test]

@@ -42,17 +42,17 @@
     "status": "ongoing"
   },
   {
-    "name": "Fu drop (ōgi) — no double-step prefix",
+    "name": "Fu drop (ōgi) — enters bare",
     "feen": "7k^/8/8/8/8/8/8/4K^3 F/ J/j",
     "ply": [null, "e4", "fu"],
     "expected": "7k^/8/8/8/4F3/8/8/4K^3 / j/J",
     "status": "ongoing"
   },
   {
-    "name": "automatic promotion Fu->Tokin (ōgi) — gives check",
+    "name": "Fu promotion on the last rank (ōgi) — the Tokin gives check",
     "feen": "4k^3/5F2/8/8/8/8/8/4K^3 / J/j",
-    "ply": ["f7", "f8", null],
-    "expected": "4-k^T2/8/8/8/8/8/8/4K^3 / j/J",
+    "ply": ["f7", "f8", "tokin"],
+    "expected": "4-k^+F2/8/8/8/8/8/8/4K^3 / j/J",
     "status": "ongoing"
   }
 ]

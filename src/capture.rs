@@ -11,8 +11,12 @@
 //! `interactions-ogi-xiongqi.md` and `interactions-chess-xiongqi.md`, as well as
 //! the "Captures and Pieces in Hand" sections of the per-variant rules):
 //!
-//! 1. **Base form**: strip the transient state markers (`+`/`-`) and demote the
-//!    ōgi Tokin (`T`/`t` -> `F`/`f`), case preserved.
+//! 1. **Base form**: strip the state marker (`+`/`-`), case preserved. On a
+//!    chess or xiongqi piece the marker is a transient right; on an ōgi piece
+//!    `+` is the **promotion**, so that stripping it **demotes** the piece —
+//!    `+F` the Tokin to a Fu, `+R` the Dragon to a Rook, `+G` the Free Gold to
+//!    a Gold General (*Kernel — Sanki* §I.6, A2′). A promoted piece never
+//!    survives its capture, whoever captures it.
 //! 2. **Conversion according to the capturer**:
 //!    - **chess** or **xiongqi** capturer: identity (the opponent's case is kept,
 //!      hence an *inert* hand by the drop rule);
@@ -60,28 +64,11 @@ pub fn capture_transform(captured: Epin, variants: VariantAssignment) -> Epin {
     }
 }
 
-/// Step 1 — reduction to the base form: stripping the state markers (`+`/`-`)
-/// and demoting the ōgi Tokin (`T`/`t` -> `F`/`f`). Case and derivation flag
-/// preserved; the Tokin never being terminal, the resulting form isn't either.
+/// Step 1 — reduction to the base form: stripping the state marker (`+`/`-`),
+/// which demotes an ōgi promoted piece. Case and derivation flag preserved.
 #[inline]
 fn to_base(captured: Epin) -> Epin {
-    let core = captured.pin().normalized(); // strips +/- (state -> Normal)
-    let core = match core.letter().as_char() {
-        'T' | 't' => demote_tokin(core).unwrap_or(core), // unreachable fallback
-        _ => core,
-    };
-    captured.with_pin(core)
-}
-
-/// Demotes a Tokin (`T`/`t`) to a Fu (`F`/`f`), case preserved.
-#[inline]
-fn demote_tokin(core: Pin) -> Option<Pin> {
-    let ch = match core.side() {
-        PieceSide::First => 'F',
-        PieceSide::Second => 'f',
-    };
-    let letter = Letter::try_from_char(ch).ok()?;
-    Some(Pin::new(letter, core.side(), State::Normal, false))
+    captured.with_pin(captured.pin().normalized())
 }
 
 /// Flips a token's case (side), derivation flag preserved.
@@ -131,14 +118,20 @@ mod tests {
     #[test]
     fn chess_ogi_jw() {
         let va = VariantAssignment::new(Ogi, Chess);
-        // Case 1: chess takes the ōgi Tokin -> inert Fu (ōgi case kept).
-        check("T", va, "F");
-        // Case 2: chess takes a non-Tokin ōgi piece -> base form, inert.
+        // Chess takes a promoted ōgi piece -> its base form (ōgi case kept),
+        // inert: the Tokin a Fu, the Free Gold a Gold General, the Dragon a
+        // Rook, the Horse a Bishop.
         check("+F", va, "F");
-        check("I", va, "I");
-        check("R", va, "R");
-        check("B", va, "B");
-        check("N", va, "N");
+        check("+G", va, "G");
+        check("+R", va, "R");
+        check("+B", va, "B");
+        check("+S", va, "S");
+        check("+N", va, "N");
+        check("+L", va, "L");
+        // Chess takes an unpromoted ōgi piece -> the same token, inert.
+        for token in ["F", "L", "N", "S", "G", "B", "R"] {
+            check(token, va, token);
+        }
         // Case 3: ōgi takes any chess piece -> ōgi Fu (droppable).
         check("q", va, "F");
         check("+p", va, "F");
@@ -153,9 +146,9 @@ mod tests {
     #[test]
     fn chess_ogi_wj() {
         let va = VariantAssignment::new(Chess, Ogi);
-        check("t", va, "f"); // chess takes ōgi Tokin -> lowercase inert Fu
-        check("+f", va, "f");
-        check("i", va, "i");
+        check("+f", va, "f"); // chess takes ōgi Tokin -> lowercase inert Fu
+        check("+g", va, "g"); // the Free Gold -> an inert Gold General
+        check("s", va, "s");
         check("Q", va, "f"); // ōgi takes chess piece -> lowercase ōgi Fu (droppable)
         check("+P", va, "f");
         check("-R", va, "f");
@@ -166,11 +159,12 @@ mod tests {
     #[test]
     fn ogi_xiongqi_jc() {
         let va = VariantAssignment::new(Ogi, Xiongqi);
-        // Xiongqi takes an ōgi piece -> identity (Tokin demoted), inert.
-        check("T", va, "F");
+        // Xiongqi takes an ōgi piece -> its base form (a promoted piece
+        // demoted), inert.
         check("+F", va, "F");
-        check("-F", va, "F");
-        check("I", va, "I");
+        check("+G", va, "G");
+        check("+R", va, "R");
+        check("G", va, "G");
         check("R", va, "R");
         check("B", va, "B");
         check("N", va, "N");
@@ -188,9 +182,9 @@ mod tests {
     #[test]
     fn ogi_xiongqi_cj() {
         let va = VariantAssignment::new(Xiongqi, Ogi);
-        check("t", va, "f"); // xiongqi takes ōgi Tokin -> lowercase inert Fu
-        check("+f", va, "f");
-        check("i", va, "i");
+        check("+f", va, "f"); // xiongqi takes ōgi Tokin -> lowercase inert Fu
+        check("+b", va, "b");
+        check("l", va, "l");
         check("E", va, "f"); // ōgi takes xiongqi piece -> lowercase ōgi Fu (droppable)
         check("+S", va, "f");
         check("-R", va, "f");
@@ -235,16 +229,28 @@ mod tests {
     fn pure_ogi() {
         let va = VariantAssignment::new(Ogi, Ogi);
         // Sente (uppercase) takes Gote (lowercase): demotion + flip to uppercase.
-        check("f", va, "F");
-        check("+f", va, "F");
-        check("-f", va, "F");
-        check("t", va, "F");
-        check("n", va, "N");
-        check("r", va, "R");
-        check("b", va, "B");
-        check("i", va, "I");
+        for (captured, held) in [
+            ("f", "F"),
+            ("l", "L"),
+            ("n", "N"),
+            ("s", "S"),
+            ("g", "G"),
+            ("b", "B"),
+            ("r", "R"),
+            // A promoted piece never survives its capture.
+            ("+f", "F"),
+            ("+l", "L"),
+            ("+n", "N"),
+            ("+s", "S"),
+            ("+g", "G"),
+            ("+b", "B"),
+            ("+r", "R"),
+        ] {
+            check(captured, va, held);
+        }
         // Reverse direction.
-        check("T", va, "f");
+        check("+F", va, "f");
+        check("+G", va, "g");
         check("N", va, "n");
     }
 

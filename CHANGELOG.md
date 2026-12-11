@@ -6,11 +6,97 @@ crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-First step towards `sashite.sanki.kernel/2` (*Kernel — Sanki*, revision of
-10 December 2026): **what a piece is**. No rule of `kernel/1` changes — the
-three GGN documents, the conformance vectors and the perft counts are
-reproduced byte for byte — but the engine no longer reads a piece's movement
-from its letter alone, and several public signatures change accordingly.
+Towards `sashite.sanki.kernel/2` (*Kernel — Sanki*, revision of 10 December
+2026), one step at a time. The engine is **in transit** until the last one:
+`rules::KERNEL_ID` still reads `sashite.sanki.kernel/1` while the ōgi below is
+already that of `kernel/2`, and xiongqi and the ōgi–xiongqi pairing are still
+those of `kernel/1`. In this state it implements neither kernel, and
+`rules::verify` refuses the manifest published for `kernel/1` (the GGN
+digests and the ōgi parameters differ): it is not to be released.
+
+### Step 2 — the ōgi of `kernel/2`
+
+Ōgi is rebuilt as `rules-of-ogi.md` (revision of 14 October 2026) defines it:
+three ranks a side, eighteen pieces, the promotion zone, every piece but the
+King in hand. The rules of chess and of xiongqi are untouched — their
+conformance vectors and perft counts are unchanged, and random games of the
+four pairings without ōgi replay identically; their GGN documents only lose
+the ōgi Fu as an en passant victim (below).
+
+#### Added
+
+- **The pieces.** `Kind` gains `Gold`, `Silver`, `Lance`, `OgiKnight`,
+  `Dragon`, `Horse` and `FreeGold`, and loses `Princess` and `Tokin`. In an ōgi
+  camp the state `+` is the **promotion**: `+F`, `+S`, `+N` and `+L` move as
+  the Gold General, `+G` is the Free Gold (the Gold General's six directions,
+  at range), `+B` the Horse, `+R` the Dragon. The letters `I` and `T` are no
+  longer ōgi's.
+- **Zone promotion** (`legality::promotion`): a board move of an unpromoted
+  piece — any but the King — that starts or ends in the mover's three farthest
+  ranks may promote it; the actor names the promoted form (`tokin`,
+  `promotedlance`, `promotedknight`, `promotedsilver`, `freegold`, `horse`,
+  `dragon`) or is absent. Where the piece would have no move left (a Fu or a
+  Lance on the last rank, a Knight on either of the last two) the actor is
+  required. `ZONE_DEPTH`, `in_zone` and `must_promote` are public.
+- **`ActorName::for_promoted` / `promoted_letter_for`** — the promoted forms,
+  beside the base names. The base names of the ōgi pieces are `fu`, `lance`,
+  `knight`, `silver`, `gold`, `bishop` and `rook` (*SEI Rules Document —
+  Sanki*, revision note of 14 October 2026).
+- **`Variant::castles` / `Variant::double_steps`** — what a variant's markers
+  mean: chess and xiongqi castle and double-step, ōgi does neither.
+- **`movement::kind::is_foot_soldier(piece, variants)`**, **`Kind::is_royal`**,
+  **`Kind::bears_diminished`** and **`Piece::enhanced`**.
+- `rules::pairings()` publishes the **initial position** of each pairing, by
+  seating, and the **zone** of the pairings where an ōgi player sits; a variant
+  entry describes its promotion as `{ kind, targets }` and, for ōgi, each
+  piece's promoted name.
+- Tests: the ōgi vectors of the vendored legality corpus (77, replacing 16),
+  computed by the engine and — for ōgi against ōgi — confirmed one by one by a
+  generator written apart from this crate; perft from the three ōgi starts.
+
+#### Changed
+
+- **Breaking — ōgi.** The initial position (`rules::initial_fragments` takes
+  the opponent's variant: against chess or xiongqi the Gold General starts
+  promoted, as the Free Gold); no castling, no double step, no en passant; the
+  Tokin is `+F`; promotion is the mover's choice and is named; every piece but
+  the King is dropped, never where it would have no move left
+  (`DropError::NoFutureMove` replaces `FuOnLastRank`); nifu counts unpromoted
+  Fu only; a captured promoted piece is demoted — stripping the state is the
+  demotion, whoever captures.
+- **Breaking.** `Piece::is_foot_soldier` is removed: a foot-soldier is told by
+  the pairing (`movement::kind::is_foot_soldier`), an ōgi Silver being written
+  `S` like a xiongqi Soldier. `Kind::of` and `Kind::of_foreign` take the state
+  `+` as part of what the token is, and so does `pseudo_legal_destinations`
+  (its fourth parameter, formerly the double-step eligibility); `Kind::lists`
+  is folded into `Kind::of_piece`.
+- **Breaking.** `legality::promotion::resolve_promotion`,
+  `legality::drops::drop_is_legal` and `terminal::move_limit::{clock_resets,
+  advanced_clock}` take the pairing.
+- **GGN documents.** The ōgi document is that of the new pieces: 32 keys, the
+  promoted forms under their `+` key, the hand under `*` for the seven
+  unpromoted pieces. The chess and xiongqi documents lose one possibility per
+  en passant square — the ōgi Fu (`j:-f`) is no longer a victim — and are
+  otherwise unchanged; all three digests change.
+- **PMN.** An ōgi promotion is written `=+F` (the token of the piece placed);
+  the capture suffix is written whenever the hand receives another piece than
+  the one captured, a demoted one included (`a1+a4/r` for a chess Rook taking a
+  Dragon) — what the revision note of *SEI Rules Document — Sanki* announces
+  for `kernel/2`, ahead of the rewriting of its sections.
+
+#### Not changed by this step
+
+Xiongqi and the ōgi–xiongqi pairing are those of `kernel/1`; the capture
+mutation and the dead-position predicates still read a piece by its side's
+variant. `examples/gen_vectors.rs` still curates `kernel/1` ōgi cases, and
+stops on the first.
+
+### Step 1 — what a piece is
+
+No rule changes in this step — the three GGN documents, the conformance
+vectors and the perft counts were reproduced byte for byte — but the engine no
+longer reads a piece's movement from its letter alone, and several public
+signatures change accordingly.
 
 A piece is identified as its QPI identifies it (*Kernel — Sanki* §I.2): by the
 variant of its **style**, its letter, its markers, and whether it is *native*
@@ -21,15 +107,15 @@ nothing (the Jade King `k^'` of an ōgi composition). `kernel/1` produces no
 foreign piece and its tables list none; `kernel/2` will list one, the
 Prisoner.
 
-### Added
+#### Added
 
 - **`VariantAssignment::variant_of_piece`**, with `style_side_of` and
   `is_foreign` — the variant of a piece's style, and the side of the player who
   has it. `VariantAssignment::mirror(variant)` builds a same-variant pairing.
 - **`movement::kind::Kind`** — the movement class of a piece: `Kind::of` for a
-  native piece of a variant, `Kind::of_foreign` for a foreign one (none under
-  `kernel/1`), `Kind::lists` for the markers a table lists it under,
-  `Kind::of_piece` for a token of a pairing, read whole. The generator, the
+  native piece of a variant, `Kind::of_foreign` for a foreign one (none so
+  far), `Kind::of_piece` for a token of a pairing, read whole, its markers
+  included. The generator, the
   attack relation, castling, en passant and the drops all go by it, so that
   they cannot disagree on what a token is.
 - **`movement::generate::piece_destinations(piece, variants, …)`** — the
@@ -47,7 +133,7 @@ Prisoner.
   engine's legal set and attack relation are those of the documents on every
   one.
 
-### Changed
+#### Changed
 
 - **Breaking.** `movement::attack::{is_attacked, attackers_of, attacks_from}`,
   `legality::check::in_check` and `legality::self_check::move_is_safe` take the
@@ -67,7 +153,7 @@ Prisoner.
   captured en passant, and is not dropped. That is: a letter outside the
   variant's vocabulary; a foreign token; a letter of the vocabulary under
   markers no rule produces on that piece (`+Q`, `N^`, a royal without its
-  `^`) — `Kind::lists`; and, in a hand, anything but a plain token of a
+  `^`) — `Kind::of_piece`; and, in a hand, anything but a plain token of a
   droppable letter (`+F`, a Tokin) — `legality::drops::is_droppable`. Both
   predicates are checked, token by token, against the keys and the `*` sources
   of the three GGN documents. Before, the generator and the attack relation
@@ -80,20 +166,12 @@ Prisoner.
   documents list castling under the royal's plain key only. On a canonical
   position the marker and the attack say the same thing.
 
-### Fixed
+#### Fixed
 
 - `engine::legal_moves` listed a drop once per held **token** of its letter: a
   hand holding a bare token and one bearing the derivation marker (`FF'`,
   which no rule produces) listed each drop twice. A drop is named by its
   piece, and is now listed once.
-
-### Not changed by this step
-
-The rules that are rebuilt with their variant in the next steps still read a
-letter with its side's variant, never the pairing: promotion, the drop
-restrictions, capture mutation, the move-limit counter, the canonical state
-markers and the dead-position predicates. Nifu, in particular, still counts
-a Fu by its letter.
 
 ## [0.12.1] — 2026-09-28
 

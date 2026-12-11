@@ -88,7 +88,7 @@ assert!(engine::status(&mated).is_terminated());
 
 // The façade applies the full rule system — ōgi's uchifuzume included:
 // a Fu drop that would deliver checkmate is rejected, never applied.
-let ogi = Position::parse("7k^/8/5N2/8/8/8/8/4K^1R1 F/ J/j").expect("valid Sanki FEEN");
+let ogi = Position::parse("7k^/8/5NG1/8/8/8/8/4K^3 F/ J/j").expect("valid Sanki FEEN");
 let mating_drop = Move::parse(r#"[null,"h7","fu"]"#).expect("valid ply content");
 assert!(engine::validate(&ogi, &mating_drop).is_err());
 ```

@@ -31,6 +31,7 @@ use sashite_sanki_engine::domain::variant::Variant;
 use sashite_sanki_engine::engine;
 use sashite_sanki_engine::ggn::{self, GgnDocument};
 use sashite_sanki_engine::movement::attack::is_attacked;
+use sashite_sanki_engine::movement::kind::is_foot_soldier;
 use sashite_sanki_engine::position::Position;
 
 const GAMES_PER_PAIRING: u64 = 40;
@@ -39,28 +40,10 @@ const MAX_PLIES: usize = 200;
 /// `ggn_matches_the_engine_on_tokens_no_rule_produces`).
 const DISGUISED_GAMES_PER_PAIRING: u64 = 4;
 
-/// The two home ranks of a variant, as FEEN fragments (rank 8 first for the
-/// second player, rank 1 last for the first player).
-fn home(variant: Variant, side: Side) -> &'static str {
-    match (variant, side) {
-        (Variant::Chess, Side::Second) => "-rnbqk^bn-r/+p+p+p+p+p+p+p+p",
-        (Variant::Chess, Side::First) => "+P+P+P+P+P+P+P+P/-RNBQK^BN-R",
-        (Variant::Ogi, Side::Second) => "-rnbik^bn-r/+f+f+f+f+f+f+f+f",
-        (Variant::Ogi, Side::First) => "+F+F+F+F+F+F+F+F/-RNBIK^BN-R",
-        (Variant::Xiongqi, Side::Second) => "-rnbeg^bn-r/+s+s+s+s+s+s+s+s",
-        (Variant::Xiongqi, Side::First) => "+S+S+S+S+S+S+S+S/-RNBEG^BN-R",
-    }
-}
-
+/// The initial position of a pairing (`rules::initial_feen`, pinned byte for
+/// byte by the module's own tests).
 fn start(first: Variant, second: Variant) -> Position {
-    let feen = format!(
-        "{}/8/8/8/8/{} / {}/{}",
-        home(second, Side::Second),
-        home(first, Side::First),
-        ggn::style_letter(first),
-        ggn::style_letter(second).to_ascii_lowercase()
-    );
-    Position::parse(&feen).expect("valid start position")
+    sashite_sanki_engine::rules::initial_position(first, second).expect("valid start position")
 }
 
 /// A tiny deterministic generator (no dev-dependency needed).
@@ -82,20 +65,24 @@ impl Lcg {
     }
 }
 
-/// A move projected onto what GGN describes: the geometry, not the actor.
+/// A move as a comparable value: the geometry GGN describes, and the actor
+/// the kernel reads above it (a promotion's name; `None` otherwise).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Key {
-    Board(Square, Square),
+    Board(Square, Square, Option<String>),
     Drop(char, Square),
 }
 
 fn key(mv: &Move, variant: Variant) -> Key {
     match mv {
-        Move::Board { from, to, .. } => Key::Board(*from, *to),
+        Move::Board { from, to, actor } => {
+            Key::Board(*from, *to, actor.as_ref().map(ToString::to_string))
+        }
         Move::Drop { piece, to } => Key::Drop(piece.letter_for(variant).unwrap(), *to),
     }
 }
 
+/// The promotion targets of the variants that promote on the last rank.
 fn promotion_actors(variant: Variant) -> &'static [&'static str] {
     match variant {
         Variant::Chess => &["queen", "rook", "bishop", "knight"],
@@ -104,13 +91,41 @@ fn promotion_actors(variant: Variant) -> &'static [&'static str] {
     }
 }
 
+/// The promoted form of each ōgi letter (`frontend-logic.md` § Promotion).
+const OGI_PROMOTED: [(char, &str); 7] = [
+    ('F', "tokin"),
+    ('L', "promotedlance"),
+    ('N', "promotedknight"),
+    ('S', "promotedsilver"),
+    ('G', "freegold"),
+    ('B', "horse"),
+    ('R', "dragon"),
+];
+
+/// The actors to try on an ōgi board move of `piece`: none; the promoted form
+/// of its letter; and the promoted form of another letter, which is never its
+/// own. Which of them hold — the zone, the forced promotions, a piece already
+/// promoted — is the kernel's to say, not this test's.
+fn ogi_actors(piece: Piece) -> Vec<Option<ActorName>> {
+    let letter = piece.kind_letter();
+    let own = OGI_PROMOTED.iter().find(|(l, _)| *l == letter);
+    let other = OGI_PROMOTED.iter().find(|(l, _)| *l != letter);
+    let mut actors = vec![None];
+    for (_, name) in own.into_iter().chain(other) {
+        actors.push(Some(ActorName::parse(name).unwrap()));
+    }
+    actors
+}
+
 fn drop_name(letter: char) -> &'static str {
     match letter {
         'F' => "fu",
-        'R' => "rook",
-        'B' => "bishop",
+        'L' => "lance",
         'N' => "knight",
-        'I' => "princess",
+        'S' => "silver",
+        'G' => "gold",
+        'B' => "bishop",
+        'R' => "rook",
         _ => "unknown",
     }
 }
@@ -139,9 +154,13 @@ fn ggn_candidates(docs: &[(Variant, GgnDocument)], position: &Position) -> Vec<M
         }
         for to in ggn::possible_destinations(|v| doc_for(docs, v), piece, variants, from, piece_at)
         {
-            let promotes = piece.is_foot_soldier()
-                && to.rank() == last_rank(side)
-                && !promotion_actors(variant).is_empty();
+            if variant == Variant::Ogi {
+                for actor in ogi_actors(piece) {
+                    out.push(Move::Board { from, to, actor });
+                }
+                continue;
+            }
+            let promotes = is_foot_soldier(piece, variants) && to.rank() == last_rank(side);
             if promotes {
                 for name in promotion_actors(variant) {
                     out.push(Move::Board {
@@ -201,7 +220,7 @@ fn check_position(docs: &[(Variant, GgnDocument)], position: &Position, feen: &s
             if piece.is_royal() && (i16::from(to.file()) - i16::from(from.file())).abs() == 2 {
                 st[6] += 1;
             }
-            if piece.is_foot_soldier()
+            if is_foot_soldier(piece, variants)
                 && to.file() != from.file()
                 && position.piece_at(*to).is_none()
             {
@@ -308,7 +327,8 @@ fn every_kind_of_every_variant_has_entries() {
                 "w:k^", "w:p",
             ],
             Variant::Ogi => &[
-                "J:K^", "J:I", "J:R", "J:B", "J:N", "J:F", "J:+F", "J:-F", "J:T", "j:t", "j:f",
+                "J:K^", "J:-K^", "J:G", "J:+G", "J:S", "J:+S", "J:N", "J:+N", "J:L", "J:+L", "J:B",
+                "J:+B", "J:R", "J:+R", "J:F", "J:+F", "j:k^", "j:-k^", "j:+g", "j:f", "j:+f",
             ],
             Variant::Xiongqi => &[
                 "C:G^", "C:-G^", "C:E", "C:R", "C:B", "C:N", "C:S", "C:+S", "C:-S", "c:g^", "c:s",
@@ -317,16 +337,28 @@ fn every_kind_of_every_variant_has_entries() {
         for key in expected {
             assert!(doc.contains_key(*key), "{variant:?} lacks {key}");
         }
-        let _ = Piece::new;
+    }
+    // Ōgi: the King plain and in check, and seven pieces each plain and
+    // promoted, for two sides — and nothing else: no Princess, no letter `T`,
+    // no state `-` but the King's.
+    let ogi = ggn::document(Variant::Ogi);
+    assert_eq!(ogi.len(), 2 * (2 + 2 * 7));
+    for gone in ["J:I", "J:T", "J:-F", "J:-R", "J:+K^", "j:i", "j:t", "j:-f"] {
+        assert!(!ogi.contains_key(gone), "{gone}");
+    }
+    // In hand: the seven unpromoted pieces, never a promoted one nor the King.
+    for (key, sources) in &ogi {
+        let held = !key.contains('+') && !key.contains('^');
+        assert_eq!(sources.contains_key("*"), held, "{key}");
     }
 }
 
 /// The letters of the three vocabularies that `variant`'s own does not have.
 fn alien_letters(variant: Variant) -> &'static [char] {
     match variant {
-        Variant::Chess => &['f', 'i', 't', 'g', 'e', 's'],
-        Variant::Ogi => &['q', 'p', 'g', 'e', 's'],
-        Variant::Xiongqi => &['q', 'p', 'i', 'f', 't'],
+        Variant::Chess => &['f', 'l', 'g', 'e', 's', 'i', 't'],
+        Variant::Ogi => &['q', 'p', 'e', 'i', 't'],
+        Variant::Xiongqi => &['q', 'p', 'f', 'l', 'k', 'i', 't'],
     }
 }
 
@@ -339,7 +371,8 @@ enum Disguise {
     /// not have, in the token's case.
     Alien,
     /// Give the token markers no rule produces on that piece: a state on a
-    /// piece that has none (anything but a royal, a Rook or a foot-soldier),
+    /// piece that has none (in chess and xiongqi, anything but a royal, a Rook
+    /// or a foot-soldier; in ōgi, the state `-` on anything but the King),
     /// the enhanced state on a royal, the terminal marker `^` on a non-royal,
     /// or a royal stripped of it.
     Remark,
@@ -433,10 +466,18 @@ fn disguise_field(
             }
             Some(Disguise::Remark) => {
                 counts[2] += 1;
-                // The pieces whose state a rule sets: a Rook (castling right)
-                // and a foot-soldier (double step, en passant), in every
-                // variant — and the royal, diminished when in check.
-                let stateful = !hand && matches!(c.to_ascii_uppercase(), 'R' | 'P' | 'F' | 'S');
+                // The pieces whose state a rule sets. In chess and xiongqi:
+                // a Rook (castling right) and a foot-soldier (double step,
+                // en passant), both states. In ōgi: every piece but the King,
+                // the state `+` alone (its promotion). And the royal of every
+                // variant, diminished when in check.
+                let camp = if c.is_ascii_uppercase() {
+                    variants.0
+                } else {
+                    variants.1
+                };
+                let ogi = camp == Variant::Ogi;
+                let stateful = !hand && !ogi && matches!(c.to_ascii_uppercase(), 'R' | 'P' | 'S');
                 if royal {
                     if rng.next() % 2 == 0 {
                         royal = false;
@@ -445,6 +486,8 @@ fn disguise_field(
                     }
                 } else if stateful || rng.next() % 3 == 0 {
                     royal = true;
+                } else if ogi && !hand {
+                    state = Some('-');
                 } else {
                     state = *rng.pick(&[Some('+'), Some('-')]).unwrap();
                 }
@@ -467,9 +510,8 @@ fn disguise_field(
 /// produces included:
 ///
 /// - a token bearing the derivation marker — a piece of the other style
-///   between two different variants, where no table of
-///   `sashite.sanki.kernel/1` lists one; the piece it spells between two
-///   variants of one style;
+///   between two different variants, where no table lists one for these
+///   pairings yet; the piece it spells between two variants of one style;
 /// - a letter outside its camp's vocabulary;
 /// - a letter of the vocabulary under markers no rule produces on that piece
 ///   (`+Q`, `N^`, a royal without its `^`).

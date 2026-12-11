@@ -24,7 +24,10 @@ use crate::domain::side::Side;
 use crate::domain::square::Square;
 use crate::domain::variant::{Variant, VariantAssignment};
 use crate::movement::kind::Kind;
-use crate::movement::{foot_soldier, gold_directions, leaper, slider, stepper, Occupancy};
+use crate::movement::{
+    foot_soldier, gold_directions, lance_direction, leaper, ogi_knight_offsets, silver_directions,
+    slider, stepper, Occupancy,
+};
 
 /// Pseudo-legal destination squares of `piece`, placed on `from`, in a pairing.
 ///
@@ -55,14 +58,15 @@ pub fn piece_destinations(
 }
 
 /// Pseudo-legal destination squares of the **native** piece of `variant`
-/// written `kind_letter` (canonical uppercase letter), of side `side`, placed on
-/// `from` — the geometry of one entry of the variant's table ([`Kind::of`]).
-/// To move a piece of a position, use [`piece_destinations`].
+/// written `kind_letter` (canonical uppercase letter), plain or under the
+/// state `+` (`enhanced`), of side `side`, placed on `from` — the geometry of
+/// one entry of the variant's table ([`Kind::of`]). To move a piece of a
+/// position, use [`piece_destinations`].
 ///
-/// A letter outside the variant's vocabulary has no destination. `enhanced`
-/// carries eligibility for the double step (the `+` marker, foot-soldiers).
-/// `occupant_side(s)` returns the side of the piece occupying `s`, or `None`
-/// if the square is empty.
+/// A token the variant's table does not list has no destination. `enhanced`
+/// is the state `+`: a foot-soldier's eligibility for the double step in chess
+/// and xiongqi, the promotion in ōgi. `occupant_side(s)` returns the side of
+/// the piece occupying `s`, or `None` if the square is empty.
 #[must_use]
 pub fn pseudo_legal_destinations(
     variant: Variant,
@@ -72,9 +76,9 @@ pub fn pseudo_legal_destinations(
     from: Square,
     occupant_side: impl Fn(Square) -> Option<Side>,
 ) -> Vec<Square> {
-    match Kind::of(variant, kind_letter) {
+    match Kind::of(variant, kind_letter, enhanced) {
         Some(kind) => destinations_of(kind, variant, side, enhanced, from, occupant_side),
-        // Outside the variant's vocabulary: no move.
+        // Not listed by the variant's table: no move.
         None => Vec::new(),
     }
 }
@@ -101,25 +105,43 @@ fn destinations_of(
         Kind::Rook => slider::destinations(from, &slider::ORTHOGONAL, occ),
         // Bishop (chess/ōgi) / Bear (xiongqi).
         Kind::Bishop => slider::destinations(from, &slider::DIAGONAL, occ),
-        // Knight.
+        // Knight (chess/xiongqi).
         Kind::Knight => leaper::destinations(from, &leaper::KNIGHT, occ),
-        // Princess (ōgi): Bishop + Knight (geometrically disjoint patterns).
-        Kind::Princess => {
-            let mut out = slider::destinations(from, &slider::DIAGONAL, occ);
-            out.extend(leaper::destinations(from, &leaper::KNIGHT, occ));
-            out
-        }
         // Empress (xiongqi): Chariot + Knight (disjoint patterns).
         Kind::Empress => {
             let mut out = slider::destinations(from, &slider::ORTHOGONAL, occ);
             out.extend(leaper::destinations(from, &leaper::KNIGHT, occ));
             out
         }
-        // Tokin (ōgi): one step in the gold general's six directions, captures
-        // included.
-        Kind::Tokin => stepper::destinations(from, &gold_directions(side), true, occ),
-        // Foot-soldiers: Pawn, Fu, Soldier.
-        Kind::FootSoldier => foot_soldier::destinations(variant, side, from, enhanced, occ),
+        // Foot-soldiers: Pawn, Fu, Soldier. The double step is the variant's:
+        // the ōgi Fu has none.
+        Kind::FootSoldier => {
+            foot_soldier::destinations(variant, side, from, enhanced && variant.double_steps(), occ)
+        }
+        // Gold General (ōgi) and the pieces promoted to its movement: one
+        // step in its six directions, captures included.
+        Kind::Gold => stepper::destinations(from, &gold_directions(side), true, occ),
+        // Silver General (ōgi): one step in its five directions.
+        Kind::Silver => stepper::destinations(from, &silver_directions(side), true, occ),
+        // Lance (ōgi): slides straight forward.
+        Kind::Lance => slider::destinations(from, &lance_direction(side), occ),
+        // The ōgi Knight: its two forward leaps.
+        Kind::OgiKnight => leaper::destinations(from, &ogi_knight_offsets(side), occ),
+        // Dragon (ōgi): the Rook's slide, and one step diagonally (disjoint
+        // patterns).
+        Kind::Dragon => {
+            let mut out = slider::destinations(from, &slider::ORTHOGONAL, occ);
+            out.extend(stepper::destinations(from, &slider::DIAGONAL, true, occ));
+            out
+        }
+        // Horse (ōgi): the Bishop's slide, and one step orthogonally.
+        Kind::Horse => {
+            let mut out = slider::destinations(from, &slider::DIAGONAL, occ);
+            out.extend(stepper::destinations(from, &slider::ORTHOGONAL, true, occ));
+            out
+        }
+        // Free Gold (ōgi): slides in the Gold General's six directions.
+        Kind::FreeGold => slider::destinations(from, &gold_directions(side), occ),
     }
 }
 
@@ -287,38 +309,234 @@ mod tests {
         assert!(!d.contains(&sq("f6")), "neither");
     }
 
-    #[test]
-    fn princess_bishop_plus_knight() {
-        // Ōgi's Princess on d4: Bishop's diagonal slide plus Knight's leap.
-        let d = got(gen(Variant::Ogi, Side::First, 'I', false, sq("d4"), empty));
-        assert!(d.contains(&sq("a1")), "bishop");
-        assert!(d.contains(&sq("h8")), "bishop");
-        assert!(d.contains(&sq("e6")), "knight");
-        assert!(d.contains(&sq("f5")), "knight");
-        assert!(!d.contains(&sq("d8")), "neither");
+    // --- Ōgi (`rules-of-ogi.md` § Pieces) -----------------------------------
+
+    fn ogi(side: Side, letter: char, promoted: bool, from: &str) -> Vec<Square> {
+        gen(Variant::Ogi, side, letter, promoted, sq(from), empty)
     }
 
     #[test]
-    fn tokin_six_directions_no_backward_diagonal() {
-        // First's Tokin on e4: 4 orthogonals + 2 forward diagonals.
-        let d = got(gen(Variant::Ogi, Side::First, 'T', false, sq("e4"), empty));
+    fn gold_general_six_directions_no_backward_diagonal() {
+        // 4 orthogonals + 2 forward diagonals; "forward" is the side's own.
         assert_eq!(
-            d,
-            set(&["e5", "e3", "d4", "f4", "d5", "f5"]),
-            "exactly the gold general"
+            got(ogi(Side::First, 'G', false, "e4")),
+            set(&["e5", "e3", "d4", "f4", "d5", "f5"])
+        );
+        assert_eq!(
+            got(ogi(Side::Second, 'G', false, "e4")),
+            set(&["e5", "e3", "d4", "f4", "d3", "f3"])
         );
     }
 
     #[test]
-    fn tokin_six_directions_no_backward_diagonal_second_side() {
-        // Second's Tokin on e4: the vertical mirror — forward diagonals point
-        // toward the lower ranks (d3/f3), not the higher ones (d5/f5).
-        let d = got(gen(Variant::Ogi, Side::Second, 'T', false, sq("e4"), empty));
+    fn the_four_small_promoted_pieces_move_as_the_gold_general() {
+        for letter in ['F', 'L', 'N', 'S'] {
+            for side in [Side::First, Side::Second] {
+                assert_eq!(
+                    got(ogi(side, letter, true, "e4")),
+                    got(ogi(side, 'G', false, "e4")),
+                    "+{letter} {side:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn silver_general_forward_and_the_four_diagonals() {
+        assert_eq!(
+            got(ogi(Side::First, 'S', false, "e4")),
+            set(&["e5", "d5", "f5", "d3", "f3"])
+        );
+        assert_eq!(
+            got(ogi(Side::Second, 'S', false, "e4")),
+            set(&["e3", "d3", "f3", "d5", "f5"])
+        );
+    }
+
+    #[test]
+    fn ogi_knight_leaps_forward_only() {
+        assert_eq!(got(ogi(Side::First, 'N', false, "e4")), set(&["d6", "f6"]));
+        assert_eq!(got(ogi(Side::Second, 'N', false, "e4")), set(&["d2", "f2"]));
+        // It leaps: the squares around it do not matter. A friendly piece on
+        // a landing square blocks it, an enemy one is taken.
+        let b = board(&[
+            ("e5", Side::First),
+            ("d5", Side::Second),
+            ("f5", Side::Second),
+            ("d6", Side::First),
+            ("f6", Side::Second),
+        ]);
+        assert_eq!(
+            got(gen(Variant::Ogi, Side::First, 'N', false, sq("e4"), &b)),
+            set(&["f6"])
+        );
+        // Too close to the far edge it has no move at all.
+        assert!(ogi(Side::First, 'N', false, "e7").is_empty());
+        assert!(ogi(Side::Second, 'N', false, "e2").is_empty());
+    }
+
+    #[test]
+    fn lance_slides_forward_only() {
+        assert_eq!(
+            got(ogi(Side::First, 'L', false, "e4")),
+            set(&["e5", "e6", "e7", "e8"])
+        );
+        assert_eq!(
+            got(ogi(Side::Second, 'L', false, "e4")),
+            set(&["e3", "e2", "e1"])
+        );
+        // Stopped by a friendly piece, capturing an enemy one, never beyond.
+        let friendly = board(&[("e6", Side::First)]);
+        assert_eq!(
+            got(gen(
+                Variant::Ogi,
+                Side::First,
+                'L',
+                false,
+                sq("e4"),
+                &friendly
+            )),
+            set(&["e5"])
+        );
+        let enemy = board(&[("e6", Side::Second)]);
+        assert_eq!(
+            got(gen(Variant::Ogi, Side::First, 'L', false, sq("e4"), &enemy)),
+            set(&["e5", "e6"])
+        );
+    }
+
+    #[test]
+    fn fu_steps_and_captures_straight_ahead() {
+        assert_eq!(got(ogi(Side::First, 'F', false, "e4")), set(&["e5"]));
+        assert_eq!(got(ogi(Side::Second, 'F', false, "e4")), set(&["e3"]));
+        // It takes what stands in front of it, and nothing diagonally; it has
+        // no double step, from its starting rank or anywhere.
+        let b = board(&[
+            ("e4", Side::Second),
+            ("d4", Side::Second),
+            ("f4", Side::Second),
+        ]);
+        assert_eq!(
+            got(gen(Variant::Ogi, Side::First, 'F', false, sq("e3"), &b)),
+            set(&["e4"])
+        );
+        assert_eq!(got(ogi(Side::First, 'F', false, "e3")), set(&["e4"]));
+        assert_eq!(got(ogi(Side::Second, 'F', false, "e6")), set(&["e5"]));
+    }
+
+    #[test]
+    fn ogi_rook_and_bishop_slide_as_their_chess_namesakes() {
+        let b = board(&[
+            ("d6", Side::First),
+            ("f4", Side::Second),
+            ("f6", Side::Second),
+        ]);
+        for letter in ['R', 'B'] {
+            assert_eq!(
+                got(gen(Variant::Ogi, Side::First, letter, false, sq("d4"), &b)),
+                got(gen(
+                    Variant::Chess,
+                    Side::First,
+                    letter,
+                    false,
+                    sq("d4"),
+                    &b
+                )),
+                "{letter}"
+            );
+        }
+    }
+
+    #[test]
+    fn dragon_is_a_rook_with_a_diagonal_step() {
+        let d = got(ogi(Side::First, 'R', true, "d4"));
+        let rook = got(ogi(Side::First, 'R', false, "d4"));
+        let steps = set(&["c3", "c5", "e3", "e5"]);
+        assert_eq!(d, rook.union(&steps).copied().collect());
+        assert_eq!(d.len(), 18);
+        assert!(!d.contains(&sq("f6")), "one diagonal step, no slide");
+        // Sliding is blocked as a Rook's is; the step is not a slide.
+        let b = board(&[("d5", Side::First), ("e5", Side::Second)]);
+        let blocked = got(gen(Variant::Ogi, Side::First, 'R', true, sq("d4"), &b));
+        assert!(!blocked.contains(&sq("d5")) && !blocked.contains(&sq("d6")));
+        assert!(blocked.contains(&sq("e5")) && !blocked.contains(&sq("f6")));
+    }
+
+    #[test]
+    fn horse_is_a_bishop_with_an_orthogonal_step() {
+        let d = got(ogi(Side::Second, 'B', true, "d4"));
+        let bishop = got(ogi(Side::Second, 'B', false, "d4"));
+        let steps = set(&["d5", "d3", "c4", "e4"]);
+        assert_eq!(d, bishop.union(&steps).copied().collect());
+        assert_eq!(d.len(), 17);
+        assert!(!d.contains(&sq("d6")), "one orthogonal step, no slide");
+    }
+
+    #[test]
+    fn free_gold_slides_where_the_gold_general_steps() {
+        // First's Free Gold on d4: the four orthogonals and the two forward
+        // diagonals, to the edge; never a backward diagonal.
+        let d = got(ogi(Side::First, 'G', true, "d4"));
         assert_eq!(
             d,
-            set(&["e5", "e3", "d4", "f4", "d3", "f3"]),
-            "exactly the gold general, mirrored"
+            set(&[
+                "d5", "d6", "d7", "d8", "d3", "d2", "d1", "c4", "b4", "a4", "e4", "f4", "g4", "h4",
+                "e5", "f6", "g7", "h8", "c5", "b6", "a7",
+            ])
         );
+        // Second's: the forward diagonals point down the board.
+        let d = got(ogi(Side::Second, 'G', true, "d4"));
+        assert_eq!(
+            d,
+            set(&[
+                "d5", "d6", "d7", "d8", "d3", "d2", "d1", "c4", "b4", "a4", "e4", "f4", "g4", "h4",
+                "e3", "f2", "g1", "c3", "b2", "a1",
+            ])
+        );
+        // Each line stops at the first piece met: a friendly one blocks, an
+        // enemy one is taken.
+        let b = board(&[
+            ("d6", Side::First),
+            ("f6", Side::Second),
+            ("b4", Side::Second),
+        ]);
+        let d = got(gen(Variant::Ogi, Side::First, 'G', true, sq("d4"), &b));
+        assert!(d.contains(&sq("d5")) && !d.contains(&sq("d6")) && !d.contains(&sq("d7")));
+        assert!(d.contains(&sq("e5")) && d.contains(&sq("f6")) && !d.contains(&sq("g7")));
+        assert!(d.contains(&sq("c4")) && d.contains(&sq("b4")) && !d.contains(&sq("a4")));
+    }
+
+    #[test]
+    fn ogi_king_one_step_all_directions() {
+        assert_eq!(ogi(Side::First, 'K', false, "e4").len(), 8);
+        assert_eq!(
+            got(ogi(Side::First, 'K', false, "e4")),
+            got(gen(
+                Variant::Chess,
+                Side::First,
+                'K',
+                false,
+                sq("e4"),
+                empty
+            ))
+        );
+        // No castling reach, and no promoted King.
+        assert!(!ogi(Side::First, 'K', false, "e1").contains(&sq("g1")));
+        assert!(ogi(Side::First, 'K', true, "e4").is_empty());
+    }
+
+    #[test]
+    fn letters_ogi_does_not_field_have_no_move() {
+        // The Princess `I` and the letter `T` of `sashite.sanki.kernel/1` are
+        // gone; chess's Queen and Pawn were never ōgi's.
+        for letter in ['I', 'T', 'Q', 'P', 'E'] {
+            for promoted in [false, true] {
+                assert!(
+                    ogi(Side::First, letter, promoted, "e4").is_empty(),
+                    "{letter}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -359,8 +577,11 @@ mod tests {
             ("+P", Side::First, Variant::Chess, 'P', true, "e2"),
             ("N", Side::First, Variant::Chess, 'N', false, "e4"),
             ("f", Side::Second, Variant::Ogi, 'F', false, "c6"),
-            ("i", Side::Second, Variant::Ogi, 'I', false, "c6"),
-            ("t", Side::Second, Variant::Ogi, 'T', false, "c6"),
+            ("+f", Side::Second, Variant::Ogi, 'F', true, "c6"),
+            ("s", Side::Second, Variant::Ogi, 'S', false, "c6"),
+            ("n", Side::Second, Variant::Ogi, 'N', false, "c6"),
+            ("+g", Side::Second, Variant::Ogi, 'G', true, "c6"),
+            ("+r", Side::Second, Variant::Ogi, 'R', true, "c6"),
         ] {
             assert_eq!(
                 piece_destinations(piece(token), pairing, sq(from), &b),
@@ -379,15 +600,17 @@ mod tests {
     fn a_token_its_variant_does_not_list_has_no_move() {
         let pairing = VariantAssignment::new(Variant::Chess, Variant::Ogi);
         // A letter of the other camp's vocabulary; a foreign token, which no
-        // table of `sashite.sanki.kernel/1` lists.
-        for token in ["F", "I", "q", "F'", "R'", "P'", "f'", "r'", "K^'"] {
+        // table lists between chess and ōgi.
+        for token in ["F", "L", "S", "q", "p", "F'", "R'", "P'", "f'", "r'", "K^'"] {
             assert!(
                 piece_destinations(piece(token), pairing, sq("e4"), empty).is_empty(),
                 "{token}"
             );
         }
         // A letter of the vocabulary under markers no rule produces on it.
-        for token in ["+Q", "-N", "B^", "K", "+K^", "R^", "+i", "t^", "k"] {
+        for token in [
+            "+Q", "-N", "B^", "K", "+K^", "R^", "-f", "-g", "+k^", "f^", "-r", "k",
+        ] {
             assert!(
                 piece_destinations(piece(token), pairing, sq("e4"), empty).is_empty(),
                 "{token}"

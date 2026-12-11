@@ -8,7 +8,7 @@
 //! - pseudo-legal board moves ([`crate::movement::generate`]), filtered by
 //!   self-check ([`crate::legality::self_check`]);
 //! - en passant ([`crate::legality::en_passant`]);
-//! - castling ([`crate::legality::castling`], all three variants since 2026-07-27);
+//! - castling ([`crate::legality::castling`], for the variants that castle);
 //! - ōgi drops ([`crate::legality::drops`]).
 //!
 //! Two legality readings coexist for drops, hence two predicates:
@@ -66,6 +66,7 @@ use crate::legality::en_passant::en_passant_capture;
 use crate::legality::self_check::move_is_safe;
 use crate::movement::forward;
 use crate::movement::generate::piece_destinations;
+use crate::movement::kind::is_foot_soldier;
 
 /// True if side `side` has at least one legal move in the position described by
 /// `piece_at`, under the variant assignment `variants` and with `hand` for
@@ -168,7 +169,7 @@ fn has_move(
         // enumeration in agreement with `resolve` (deciders' confirmation,
         // 2026-07-19).
         for to in piece_destinations(piece, variants, from, occupant_side) {
-            let ep_captured = if piece.is_foot_soldier() && piece_at(to).is_none() {
+            let ep_captured = if is_foot_soldier(piece, variants) && piece_at(to).is_none() {
                 en_passant_capture(variants, side, from, to, &piece_at)
             } else {
                 None
@@ -191,7 +192,7 @@ fn has_move(
         // En passant: the foot soldier's capture pattern toward an empty skipped
         // square. We try its candidate capture squares; `en_passant_capture`
         // validates the variant-specific geometry.
-        if piece.is_foot_soldier() {
+        if is_foot_soldier(piece, variants) {
             let fwd = forward(side);
             for (df, dr) in [(-1, fwd), (1, fwd), (-1, 0), (1, 0)] {
                 let Some(to) = from.offset(df, dr) else {
@@ -216,8 +217,9 @@ fn has_move(
         }
     }
 
-    // 2. Castling (all three variants; `resolve_castling` checks all the
-    // legality — including the empty-destination rule, so a xiongqi
+    // 2. Castling (`resolve_castling` answers `None` for a variant that does
+    // not castle, and otherwise checks all the legality — including the
+    // empty-destination rule, so a xiongqi
     // Chariot-style General capture is never double-counted here).
     {
         let rank = home_rank(side);
@@ -253,7 +255,7 @@ fn has_move(
             if piece_at(to).is_some() {
                 continue;
             }
-            if drop_is_legal(dropped, to, &piece_at).is_ok()
+            if drop_is_legal(dropped, to, variants, &piece_at).is_ok()
                 && (!require_safe
                     || move_is_safe(side, variants, None, to, dropped, None, &piece_at))
                 && !(exclude_uchifuzume && {

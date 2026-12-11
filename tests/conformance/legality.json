@@ -78,8 +78,8 @@
 			"status": "ongoing"
 		},
 		{
-			"id": "legality.fu-drop-gi-no-double-step-prefix",
-			"note": "Fu drop (ōgi) — no double-step prefix",
+			"id": "legality.fu-drop-gi-enters-bare",
+			"note": "Fu drop (ōgi) — the piece leaves the hand and stands on the board as held, without marker",
 			"position": "7k^/8/8/8/8/8/8/4K^3 F/ J/j",
 			"move": [null, "e4", "fu"],
 			"legal": true,
@@ -88,7 +88,7 @@
 		},
 		{
 			"id": "legality.fu-drop-with-an-empty-hand-is-illegal",
-			"note": "Fu drop with an empty hand (ōgi) — nothing to drop (IllegalDrop)",
+			"note": "Fu drop with an empty hand (IllegalDrop)",
 			"position": "7k^/8/8/8/8/8/8/4K^3 / J/j",
 			"move": [null, "e4", "fu"],
 			"legal": false
@@ -102,7 +102,7 @@
 		},
 		{
 			"id": "legality.tokin-drop-is-illegal",
-			"note": "Tokin drop (ōgi) — outside the drop vocabulary; a Tokin is never in hand (IllegalDrop)",
+			"note": "Tokin drop (ōgi) — a promoted form names no piece in hand: a piece is always dropped unpromoted (IllegalDrop)",
 			"position": "7k^/8/8/8/8/8/8/4K^3 F/ J/j",
 			"move": [null, "e4", "tokin"],
 			"legal": false
@@ -115,20 +115,592 @@
 			"legal": false
 		},
 		{
-			"id": "legality.automatic-promotion-fu-tokin-gi-gives-check",
-			"note": "automatic promotion Fu->Tokin (ōgi) — gives check",
-			"position": "4k^3/5F2/8/8/8/8/8/4K^3 / J/j",
-			"move": ["f7", "f8", null],
+			"id": "legality.ogi-lance-drop",
+			"note": "Lance drop (ōgi) — every piece but the King is dropped, by its base name",
+			"position": "7k^/8/8/8/8/8/8/4K^3 BGLNRS/ J/j",
+			"move": [null, "d3", "lance"],
 			"legal": true,
-			"result": "4-k^T2/8/8/8/8/8/8/4K^3 / j/J",
+			"result": "7k^/8/8/8/8/3L4/8/4K^3 BGNRS/ j/J",
 			"status": "ongoing"
 		},
 		{
-			"id": "legality.ogi-promotion-with-actor-is-illegal",
-			"note": "automatic promotion Fu->Tokin (ōgi) — an actor is superfluous (UnexpectedActor)",
+			"id": "legality.ogi-knight-drop",
+			"note": "Knight drop (ōgi) — every piece but the King is dropped, by its base name",
+			"position": "7k^/8/8/8/8/8/8/4K^3 BGLNRS/ J/j",
+			"move": [null, "d3", "knight"],
+			"legal": true,
+			"result": "7k^/8/8/8/8/3N4/8/4K^3 BGLRS/ j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-silver-drop",
+			"note": "Silver drop (ōgi) — every piece but the King is dropped, by its base name",
+			"position": "7k^/8/8/8/8/8/8/4K^3 BGLNRS/ J/j",
+			"move": [null, "d3", "silver"],
+			"legal": true,
+			"result": "7k^/8/8/8/8/3S4/8/4K^3 BGLNR/ j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-gold-drop",
+			"note": "Gold drop (ōgi) — every piece but the King is dropped, by its base name",
+			"position": "7k^/8/8/8/8/8/8/4K^3 BGLNRS/ J/j",
+			"move": [null, "d3", "gold"],
+			"legal": true,
+			"result": "7k^/8/8/8/8/3G4/8/4K^3 BLNRS/ j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-bishop-drop",
+			"note": "Bishop drop (ōgi) — every piece but the King is dropped, by its base name",
+			"position": "7k^/8/8/8/8/8/8/4K^3 BGLNRS/ J/j",
+			"move": [null, "d3", "bishop"],
+			"legal": true,
+			"result": "7k^/8/8/8/8/3B4/8/4K^3 GLNRS/ j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-rook-drop",
+			"note": "Rook drop (ōgi) — every piece but the King is dropped, by its base name",
+			"position": "7k^/8/8/8/8/8/8/4K^3 BGLNRS/ J/j",
+			"move": [null, "d3", "rook"],
+			"legal": true,
+			"result": "7k^/8/8/8/8/3R4/8/4K^3 BGLNS/ j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-drop-of-a-piece-not-in-hand-is-illegal",
+			"note": "Rook drop with only a Fu in hand (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/4K^3 F/ J/j",
+			"move": [null, "d4", "rook"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-drop-on-an-occupied-square-is-illegal",
+			"note": "Gold drop onto an occupied square (IllegalDrop)",
+			"position": "7k^/8/8/8/3f4/8/8/4K^3 G/ J/j",
+			"move": [null, "d4", "gold"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-fu-drop-on-the-last-rank-is-illegal",
+			"note": "Fu drop on the last rank (ōgi) — it would have no move (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/4K^3 F/ J/j",
+			"move": [null, "a8", "fu"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-lance-drop-on-the-last-rank-is-illegal",
+			"note": "Lance drop on the last rank (ōgi) — it would have no move (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/4K^3 L/ J/j",
+			"move": [null, "a8", "lance"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-lance-drop-on-the-seventh-rank",
+			"note": "Lance drop one rank short of the last: it still has a move",
+			"position": "7k^/8/8/8/8/8/8/4K^3 L/ J/j",
+			"move": [null, "a7", "lance"],
+			"legal": true,
+			"result": "7k^/L7/8/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-knight-drop-on-the-last-two-ranks-is-illegal",
+			"note": "Knight drop on the second-to-last rank (ōgi) — it would have no move (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/4K^3 N/ J/j",
+			"move": [null, "a7", "knight"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-knight-drop-on-the-sixth-rank",
+			"note": "Knight drop three ranks from the end: it still has a move",
+			"position": "7k^/8/8/8/8/8/8/4K^3 N/ J/j",
+			"move": [null, "a6", "knight"],
+			"legal": true,
+			"result": "7k^/8/N7/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-second-player-fu-drop-on-rank-1-is-illegal",
+			"note": "the last rank is the dropper's own: rank 1 for the second player (IllegalDrop)",
+			"position": "4k^3/8/8/8/8/8/8/7K^ /f j/J",
+			"move": [null, "a1", "fu"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-nifu-second-fu-on-a-file-is-illegal",
+			"note": "nifu — a Fu is not dropped on a file where the dropper already has an unpromoted Fu (IllegalDrop)",
+			"position": "7k^/8/8/8/8/4F3/8/4K^3 F/ J/j",
+			"move": [null, "e5", "fu"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-nifu-a-tokin-does-not-count",
+			"note": "nifu — a Tokin on the file is no unpromoted Fu: the drop is legal",
+			"position": "7k^/8/8/8/8/4+F3/8/4K^3 F/ J/j",
+			"move": [null, "e5", "fu"],
+			"legal": true,
+			"result": "7k^/8/8/4F3/8/4+F3/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-nifu-an-enemy-fu-does-not-count",
+			"note": "nifu — the opponent's Fu on the file does not count: the drop is legal",
+			"position": "7k^/8/8/3f4/8/8/8/4K^3 F/ J/j",
+			"move": [null, "d3", "fu"],
+			"legal": true,
+			"result": "7k^/8/8/3f4/8/3F4/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-nifu-does-not-apply-to-other-pieces",
+			"note": "nifu is the Fu's: a Lance is dropped on a file that holds one's Fu",
+			"position": "7k^/8/8/8/8/4F3/8/4K^3 L/ J/j",
+			"move": [null, "e5", "lance"],
+			"legal": true,
+			"result": "7k^/8/8/4L3/8/4F3/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.uchifuzume-gi-dropping-a-fu-that-mates-is-illegal",
+			"note": "uchifuzume (ōgi) — dropping a Fu that mates is illegal: the Gold on g6 defends it and covers g7, the Knight covers g8",
+			"position": "7k^/8/5NG1/8/8/8/8/4K^3 F/ J/j",
+			"move": [null, "h7", "fu"],
+			"legal": false
+		},
+		{
+			"id": "legality.fu-drop-giving-a-plain-check-gi-allowed-game-ongoing",
+			"note": "Fu drop giving a plain check (ōgi) — allowed, game ongoing: the King takes the undefended Fu",
+			"position": "7k^/8/8/8/8/8/8/4K^1R1 F/ J/j",
+			"move": [null, "h7", "fu"],
+			"legal": true,
+			"result": "7-k^/7F/8/8/8/8/8/4K^1R1 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-mating-drop-of-another-piece-is-legal",
+			"note": "uchifuzume is the Fu's alone: in the same box a Gold dropped on h7 mates, and the game ends",
+			"position": "7k^/8/5NG1/8/8/8/8/4K^3 G/ J/j",
+			"move": [null, "h7", "gold"],
+			"legal": true,
+			"result": "7-k^/7G/5NG1/8/8/8/8/4K^3 / j/J",
+			"status": "checkmate"
+		},
+		{
+			"id": "legality.ogi-fu-advance-that-mates-is-legal",
+			"note": "uchifuzume concerns the drop: a Fu already on the board mates by advancing",
+			"position": "7k^/8/5NGF/8/8/8/8/4K^3 / J/j",
+			"move": ["h6", "h7", null],
+			"legal": true,
+			"result": "7-k^/7F/5NG1/8/8/8/8/4K^3 / j/J",
+			"status": "checkmate"
+		},
+		{
+			"id": "legality.ogi-drop-interposes-against-a-check",
+			"note": "in check along the rank, a drop between the Rook and the King answers it",
+			"position": "4k^3/8/8/8/8/8/8/r3-K^3 G/ J/j",
+			"move": [null, "c1", "gold"],
+			"legal": true,
+			"result": "4k^3/8/8/8/8/8/8/r1G1K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-drop-that-leaves-the-king-in-check-is-illegal",
+			"note": "in check, a drop elsewhere leaves the King in check (LeavesRoyalInCheck)",
+			"position": "4k^3/8/8/8/8/8/8/r3-K^3 G/ J/j",
+			"move": [null, "c4", "gold"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-promotion-entering-the-zone",
+			"note": "promotion (ōgi) — a move ending in the zone (the three farthest ranks) may promote; the actor names the promoted form",
+			"position": "4k^3/8/8/3S4/8/8/8/4K^3 / J/j",
+			"move": ["d5", "d6", "promotedsilver"],
+			"legal": true,
+			"result": "4k^3/8/3+S4/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-promotion-declined",
+			"note": "promotion (ōgi) — the same move without actor: the piece stays as it is",
+			"position": "4k^3/8/8/3S4/8/8/8/4K^3 / J/j",
+			"move": ["d5", "d6", null],
+			"legal": true,
+			"result": "4k^3/8/3S4/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-promotion-leaving-the-zone",
+			"note": "promotion (ōgi) — a move starting in the zone may promote, wherever it ends",
+			"position": "4k^3/8/3B4/8/8/8/8/4K^3 / J/j",
+			"move": ["d6", "b4", "horse"],
+			"legal": true,
+			"result": "4k^3/8/8/8/1+B6/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-promotion-within-the-zone",
+			"note": "promotion (ōgi) — a move inside the zone may promote",
+			"position": "4k^3/8/R7/8/8/8/8/4K^3 / J/j",
+			"move": ["a6", "a7", "dragon"],
+			"legal": true,
+			"result": "4k^3/+R7/8/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-gold-promotes-to-free-gold",
+			"note": "promotion (ōgi) — the Gold General promotes to the Free Gold",
+			"position": "4k^3/8/8/G7/8/8/8/4K^3 / J/j",
+			"move": ["a5", "a6", "freegold"],
+			"legal": true,
+			"result": "4k^3/8/+G7/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-second-player-promotes-on-ranks-3-to-1",
+			"note": "the zone is the mover's own: ranks 3, 2 and 1 for the second player",
+			"position": "4k^3/8/8/8/3s4/8/8/7K^ / j/J",
+			"move": ["d4", "d3", "promotedsilver"],
+			"legal": true,
+			"result": "4k^3/8/8/8/8/3+s4/8/7K^ / J/j",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-promotion-outside-the-zone-is-illegal",
+			"note": "promotion outside the zone (IllegalPromotion)",
+			"position": "4k^3/8/8/8/3S4/8/8/4K^3 / J/j",
+			"move": ["d4", "d5", "promotedsilver"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-promotion-to-another-form-is-illegal",
+			"note": "a piece promotes to its own promoted form only: a Silver is no Tokin (IllegalPromotion)",
+			"position": "4k^3/8/8/3S4/8/8/8/4K^3 / J/j",
+			"move": ["d5", "d6", "tokin"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-promotion-to-a-base-piece-is-illegal",
+			"note": "a base name is no promoted form: a Fu does not become a Rook (IllegalPromotion)",
 			"position": "4k^3/5F2/8/8/8/8/8/4K^3 / J/j",
 			"move": ["f7", "f8", "rook"],
 			"legal": false
+		},
+		{
+			"id": "legality.ogi-promotion-of-a-promoted-piece-is-illegal",
+			"note": "a promoted piece does not promote again (IllegalPromotion)",
+			"position": "4k^3/8/8/3+S4/8/8/8/4K^3 / J/j",
+			"move": ["d5", "d6", "promotedsilver"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-king-does-not-promote",
+			"note": "the King has no promoted form (IllegalPromotion)",
+			"position": "4k^3/8/8/2K^5/8/8/8/8 / J/j",
+			"move": ["c5", "c6", "freegold"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-fu-promotion-on-the-last-rank-gives-check",
+			"note": "a Fu reaching the last rank promotes — the Tokin gives check",
+			"position": "4k^3/5F2/8/8/8/8/8/4K^3 / J/j",
+			"move": ["f7", "f8", "tokin"],
+			"legal": true,
+			"result": "4-k^+F2/8/8/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-fu-to-the-last-rank-without-promotion-is-illegal",
+			"note": "a Fu that would have no move must promote: the move without actor is illegal (IllegalPromotion)",
+			"position": "4k^3/5F2/8/8/8/8/8/4K^3 / J/j",
+			"move": ["f7", "f8", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-fu-to-the-seventh-rank-may-stay-a-fu",
+			"note": "one rank short of the last the Fu still has a move: it may decline",
+			"position": "4k^3/8/5F2/8/8/8/8/4K^3 / J/j",
+			"move": ["f6", "f7", null],
+			"legal": true,
+			"result": "4k^3/5F2/8/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-lance-to-the-last-rank-without-promotion-is-illegal",
+			"note": "a Lance reaching the last rank must promote (IllegalPromotion)",
+			"position": "4k^3/8/8/8/8/8/8/L3K^3 / J/j",
+			"move": ["a1", "a8", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-lance-promotion-on-the-last-rank",
+			"note": "a Lance reaching the last rank promotes",
+			"position": "4k^3/8/8/8/8/8/8/L3K^3 / J/j",
+			"move": ["a1", "a8", "promotedlance"],
+			"legal": true,
+			"result": "+L3k^3/8/8/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-lance-to-the-seventh-rank-may-stay-a-lance",
+			"note": "one rank short of the last the Lance still has a move: it may decline",
+			"position": "4k^3/8/8/8/8/8/8/L3K^3 / J/j",
+			"move": ["a1", "a7", null],
+			"legal": true,
+			"result": "4k^3/L7/8/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-knight-to-the-last-two-ranks-without-promotion-is-illegal",
+			"note": "a Knight reaching either of the last two ranks must promote (IllegalPromotion)",
+			"position": "4k^3/8/8/1N6/8/8/8/4K^3 / J/j",
+			"move": ["b5", "a7", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-knight-promotion-on-the-seventh-rank",
+			"note": "a Knight reaching the second-to-last rank promotes",
+			"position": "4k^3/8/8/1N6/8/8/8/4K^3 / J/j",
+			"move": ["b5", "a7", "promotedknight"],
+			"legal": true,
+			"result": "4k^3/+N7/8/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-knight-to-the-sixth-rank-may-stay-a-knight",
+			"note": "in the zone but with a move left, the Knight may decline",
+			"position": "4k^3/8/8/8/1N6/8/8/4K^3 / J/j",
+			"move": ["b4", "a6", null],
+			"legal": true,
+			"result": "4k^3/8/N7/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-gold-forward-diagonal",
+			"note": "Gold General — one step forward diagonally",
+			"position": "4k^3/8/8/8/3G4/8/8/4K^3 / J/j",
+			"move": ["d4", "c5", null],
+			"legal": true,
+			"result": "4k^3/8/8/2G5/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-gold-has-no-backward-diagonal",
+			"note": "Gold General — no backward diagonal (IllegalDestination)",
+			"position": "4k^3/8/8/8/3G4/8/8/4K^3 / J/j",
+			"move": ["d4", "c3", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-silver-backward-diagonal",
+			"note": "Silver General — one step backward diagonally",
+			"position": "4k^3/8/8/8/3S4/8/8/4K^3 / J/j",
+			"move": ["d4", "c3", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/8/2S5/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-silver-has-no-sideways-step",
+			"note": "Silver General — neither sideways nor straight back (IllegalDestination)",
+			"position": "4k^3/8/8/8/3S4/8/8/4K^3 / J/j",
+			"move": ["d4", "c4", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-knight-leaps-over-pieces",
+			"note": "Knight (ōgi) — two forward, one aside, over whatever stands between",
+			"position": "4k^3/8/8/8/8/8/1FFF4/2N1K^3 / J/j",
+			"move": ["c1", "b3", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/8/1N6/1FFF4/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-knight-has-no-sideways-leap",
+			"note": "Knight (ōgi) — never the chess Knight's other leaps (IllegalDestination)",
+			"position": "4k^3/8/8/8/8/8/1FFF4/2N1K^3 / J/j",
+			"move": ["c1", "a2", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-lance-captures-forward",
+			"note": "Lance — slides forward and takes the first enemy piece met",
+			"position": "4k^3/8/8/8/f7/8/8/L3K^3 / J/j",
+			"move": ["a1", "a4", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/L7/8/8/4K^3 F/ j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-lance-cannot-jump",
+			"note": "Lance — never beyond the first piece met (IllegalDestination)",
+			"position": "4k^3/8/8/8/f7/8/8/L3K^3 / J/j",
+			"move": ["a1", "a5", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-lance-never-moves-backward",
+			"note": "Lance — forward only (IllegalDestination)",
+			"position": "4k^3/8/8/8/L7/8/8/4K^3 / J/j",
+			"move": ["a4", "a3", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-fu-has-no-double-step",
+			"note": "Fu — one square, from its starting rank as from any other (IllegalDestination)",
+			"position": "4k^3/8/8/8/8/3F4/8/4K^3 / J/j",
+			"move": ["d3", "d5", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-fu-captures-straight-ahead",
+			"note": "Fu — captures as it moves, straight ahead",
+			"position": "4k^3/8/8/8/3f4/3F4/8/4K^3 / J/j",
+			"move": ["d3", "d4", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/3F4/8/8/4K^3 F/ j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-fu-does-not-capture-diagonally",
+			"note": "Fu — never diagonally (IllegalDestination)",
+			"position": "4k^3/8/8/8/2f5/3F4/8/4K^3 / J/j",
+			"move": ["d3", "c4", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-tokin-moves-as-a-gold",
+			"note": "Tokin — the Gold General's move: here one step straight back",
+			"position": "4k^3/8/8/8/3+F4/8/8/4K^3 / J/j",
+			"move": ["d4", "d3", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/8/3+F4/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-free-gold-slides-on-a-forward-diagonal",
+			"note": "Free Gold — slides where the Gold General steps",
+			"position": "4k^3/8/8/8/3+G4/8/8/4K^3 / J/j",
+			"move": ["d4", "g7", null],
+			"legal": true,
+			"result": "4k^3/6+G1/8/8/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-free-gold-has-no-backward-diagonal",
+			"note": "Free Gold — no backward diagonal, at any distance (IllegalDestination)",
+			"position": "4k^3/8/8/8/3+G4/8/8/4K^3 / J/j",
+			"move": ["d4", "b2", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-dragon-diagonal-step",
+			"note": "Dragon — the Rook's slide, and one step diagonally",
+			"position": "4k^3/8/8/8/3+R4/8/8/4K^3 / J/j",
+			"move": ["d4", "c3", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/8/2+R5/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-dragon-has-no-diagonal-slide",
+			"note": "Dragon — one diagonal step only (IllegalDestination)",
+			"position": "4k^3/8/8/8/3+R4/8/8/4K^3 / J/j",
+			"move": ["d4", "b2", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-horse-orthogonal-step",
+			"note": "Horse — the Bishop's slide, and one step orthogonally",
+			"position": "4k^3/8/8/8/3+B4/8/8/4K^3 / J/j",
+			"move": ["d4", "d5", null],
+			"legal": true,
+			"result": "4k^3/8/8/3+B4/8/8/8/4K^3 / j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-horse-has-no-orthogonal-slide",
+			"note": "Horse — one orthogonal step only (IllegalDestination)",
+			"position": "4k^3/8/8/8/3+B4/8/8/4K^3 / J/j",
+			"move": ["d4", "d6", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-king-two-squares-toward-a-rook-is-illegal",
+			"note": "ōgi has no castling: two squares toward a Rook is no move of the King (IllegalDestination)",
+			"position": "4k^3/8/8/8/8/8/8/4K^2R / J/j",
+			"move": ["e1", "g1", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-king-two-squares-toward-a-dragon-is-illegal",
+			"note": "`+R` is the Dragon, not a castling right (IllegalDestination)",
+			"position": "4k^3/8/8/8/8/8/8/4K^2+R / J/j",
+			"move": ["e1", "g1", null],
+			"legal": false
+		},
+		{
+			"id": "legality.insufficiency-ogi-capture-fills-the-hand",
+			"note": "ōgi capture — the piece changes sides and enters the capturer's hand; with a piece in hand the game goes on",
+			"position": "4k^3/8/8/8/8/8/8/3fK^3 / J/j",
+			"move": ["e1", "d1", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/8/8/8/3K^4 F/ j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-capture-demotes-the-promoted-piece",
+			"note": "ōgi capture of a promoted piece — a Dragon enters the hand as a Rook",
+			"position": "4k^3/8/8/8/3+r4/8/8/3RK^3 / J/j",
+			"move": ["d1", "d4", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/3R4/8/8/4K^3 R/ j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-capture-by-promotion",
+			"note": "a capture may promote like any other move: the Rook takes on the last rank and becomes a Dragon",
+			"position": "3lk^3/8/8/8/8/8/8/3RK^3 / J/j",
+			"move": ["d1", "d8", "dragon"],
+			"legal": true,
+			"result": "3+R-k^3/8/8/8/8/8/8/4K^3 L/ j/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.chess-ogi-ogi-captures-a-chess-piece-as-a-fu",
+			"note": "ōgi against chess — a captured chess piece, whatever it was, enters the ōgi hand as a Fu",
+			"position": "4k^3/8/8/8/3q4/8/8/3RK^3 / J/w",
+			"move": ["d1", "d4", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/3R4/8/8/4K^3 F/ w/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.chess-ogi-chess-captures-a-free-gold",
+			"note": "chess against ōgi — the captured Free Gold is demoted to a Gold General and stays inert, in its own case, in the chess hand",
+			"position": "4k^3/8/8/8/3+g4/8/8/3RK^3 / W/j",
+			"move": ["d1", "d4", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/3R4/8/8/4K^3 g/ j/W",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.chess-ogi-inert-hand-is-not-droppable",
+			"note": "chess against ōgi — the chess player drops nothing (IllegalDrop)",
+			"position": "4k^3/8/8/8/8/8/8/4K^3 g/ W/j",
+			"move": [null, "d4", "gold"],
+			"legal": false
+		},
+		{
+			"id": "legality.deadposition-ogi-lone-kings-live",
+			"note": "ōgi against ōgi has no dead position: two lone Kings play on",
+			"position": "4k^3/8/8/8/8/8/8/4K^3 / J/j",
+			"move": ["e1", "d1", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/8/8/8/3K^4 / j/J",
+			"status": "ongoing"
 		},
 		{
 			"id": "legality.illegal-move-no-piece-on-a1-position-unchanged",
@@ -136,22 +708,6 @@
 			"position": "4k^3/8/8/8/8/8/8/4K^3 / W/w",
 			"move": ["a1", "a4", null],
 			"legal": false
-		},
-		{
-			"id": "legality.uchifuzume-gi-dropping-a-fu-that-mates-is-illegal",
-			"note": "Uchifuzume (ōgi): dropping a Fu that mates is illegal.",
-			"position": "7k^/8/5N2/8/8/8/8/4K^1R1 F/ J/j",
-			"move": [null, "h7", "fu"],
-			"legal": false
-		},
-		{
-			"id": "legality.fu-drop-giving-a-plain-check-gi-allowed-game-ongoing",
-			"note": "Fu drop giving a plain check (ōgi): allowed, game ongoing.",
-			"position": "7k^/8/8/8/8/8/8/4K^1R1 F/ J/j",
-			"move": [null, "h7", "fu"],
-			"legal": true,
-			"result": "7-k^/7F/8/8/8/8/8/4K^1R1 / j/J",
-			"status": "ongoing"
 		},
 		{
 			"id": "legality.insufficiency-chess-last-capture",
@@ -179,15 +735,6 @@
 			"legal": true,
 			"result": "4g^3/8/8/8/8/8/8/3K^4 r/ c/W",
 			"status": "insufficient"
-		},
-		{
-			"id": "legality.insufficiency-ogi-capture-fills-the-hand",
-			"note": "ōgi: capturing the last piece converts it into the hand — droppable material remains, so lone-Kings-on-the-board is NOT insufficient here",
-			"position": "4k^3/8/8/8/8/8/8/3fK^3 / J/j",
-			"move": ["e1", "d1", null],
-			"legal": true,
-			"result": "4k^3/8/8/8/8/8/8/3K^4 F/ j/J",
-			"status": "ongoing"
 		},
 		{
 			"id": "legality.nomove-jammed-side-without-check",
@@ -303,15 +850,6 @@
 			"status": "ongoing"
 		},
 		{
-			"id": "legality.deadposition-ogi-lone-kings-live",
-			"note": "pure ōgi performs NO dead-position detection (rules-of-ogi §Dead-Position Detection): even the materially dead lone-Kings-with-empty-hands configuration (unreachable from the standard start) does not end the game",
-			"position": "4k^3/8/8/8/8/8/8/4K^3 / J/j",
-			"move": ["e1", "d1", null],
-			"legal": true,
-			"result": "4k^3/8/8/8/8/8/8/3K^4 / j/J",
-			"status": "ongoing"
-		},
-		{
 			"id": "legality.deadposition-chess-kb-vs-k",
 			"note": "chess: the capture that leaves King + Bishop versus King is an immediate dead-position draw (rules-of-chess §Dead-Position Detection)",
 			"position": "4k^3/8/8/8/8/8/8/3r-K^2B / W/w",
@@ -355,47 +893,6 @@
 			"legal": true,
 			"result": "4k^3/8/8/8/8/8/8/3K^2NN r/ w/W",
 			"status": "ongoing"
-		},
-		{
-			"id": "legality.ogi-kingside-castling-e1-g1",
-			"note": "ōgi kingside castling — e1-g1, adopted 2026-07-27 (rules-of-ogi §Castling): the Rook relocates to f1 and, having moved, goes plain R",
-			"position": "4k^3/8/8/8/8/8/8/4K^2+R / J/j",
-			"move": ["e1", "g1", null],
-			"legal": true,
-			"result": "4k^3/8/8/8/8/8/8/5RK^1 / j/J",
-			"status": "ongoing"
-		},
-		{
-			"id": "legality.ogi-queenside-castling-e1-c1",
-			"note": "ōgi queenside castling — e1-c1: the Rook relocates to d1",
-			"position": "4k^3/8/8/8/8/8/8/+R3K^3 / J/j",
-			"move": ["e1", "c1", null],
-			"legal": true,
-			"result": "4k^3/8/8/8/8/8/8/2K^R4 / j/J",
-			"status": "ongoing"
-		},
-		{
-			"id": "legality.ogi-castling-without-rights-is-illegal",
-			"note": "ōgi castling with a rights-less Rook is illegal: the h1 Rook is plain R — it has moved, or was dropped from hand (a drop never confers castling rights; rules-of-ogi §Castling)",
-			"position": "4k^3/8/8/8/8/8/8/4K^2R / J/j",
-			"move": ["e1", "g1", null],
-			"legal": false
-		},
-		{
-			"id": "legality.castling-canonicality-ogi-drop-attacks-the-transit-square",
-			"note": "canonicality — a gote Bishop dropped on g2 attacks f1, the King's transit square: the canonicalizer flips the h1 Rook +R -> -R (right retained, castling temporarily blocked)",
-			"position": "4k^3/8/8/8/8/8/8/4K^2+R /b j/J",
-			"move": [null, "g2", "bishop"],
-			"legal": true,
-			"result": "4k^3/8/8/8/8/8/6b1/4K^2-R / J/j",
-			"status": "ongoing"
-		},
-		{
-			"id": "legality.ogi-castling-through-attacked-square-is-illegal",
-			"note": "ōgi castling through the attacked transit square f1 (Bishop g2) is illegal — the -R marker announces exactly this blocked state",
-			"position": "4k^3/8/8/8/8/8/6b1/4K^2-R / J/j",
-			"move": ["e1", "g1", null],
-			"legal": false
 		},
 		{
 			"id": "legality.xiongqi-kingside-castling-e1-g1",
@@ -538,7 +1035,7 @@
 		},
 		{
 			"id": "legality.xiongqi-soldier-promotes-to-knight",
-			"note": "the same Soldier on the same square promotes to a Knight instead — proving the choice is real and not a fixed transformation (contrast the ōgi Fu, whose Tokin promotion is forced and actorless)",
+			"note": "the same Soldier on the same square promotes to a Knight instead — proving the choice is real and not a fixed transformation",
 			"position": "8/3S4/8/g^7/8/8/8/4G^3 / C/c",
 			"move": ["d7", "d8", "knight"],
 			"legal": true,

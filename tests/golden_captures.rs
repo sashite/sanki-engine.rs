@@ -13,10 +13,11 @@
 //! captures. The rule in brief:
 //!
 //! - a **chess** or **xiongqi** capturer preserves the identity (type and side)
-//!   of the taken piece — only the `+`/`-` markers drop and the ōgi Tokin is
-//!   demoted to a Fu; the resulting hand is *inert* (wrong case);
+//!   of the taken piece — only the `+`/`-` markers drop, which demotes an ōgi
+//!   promoted piece (the Tokin to a Fu, the Free Gold to a Gold General); the
+//!   resulting hand is *inert* (wrong case);
 //! - an **ōgi** capturer converts any non-ōgi piece into a **Fu of its own side**
-//!   (droppable), and flips the side of an ōgi piece.
+//!   (droppable), and flips the side of an ōgi piece, demoted if promoted.
 //!
 //! Common setup: the capturer's Rook/Chariot (first player) is on `a1`, the
 //! captured piece (second player) on `a5`; the move is always the capture
@@ -70,17 +71,27 @@ fn captures_transform_the_piece_in_hand() {
     // flipped) for pure ōgi.
     let cases = [
         // --- Chess vs Ōgi (interactions-chess-ogi.md, "All Capture Cases") ---
-        // Case 2: chess takes a non-Tokin ōgi piece -> identity, inert.
+        // Chess takes an unpromoted ōgi piece -> identity, inert.
         (
-            "chess <- ogi (case 2)",
+            "chess <- ogi",
             "7k^/8/8/r7/8/8/8/R3K^3 / W/j",
             "7k^/8/8/R7/8/8/8/4K^3 r/ j/W",
         ),
-        // Case 1: chess takes an ōgi Tokin -> demoted Fu, inert.
+        // Chess takes an ōgi promoted piece -> demoted, inert.
         (
-            "chess <- ōgi tokin (case 1)",
-            "7k^/8/8/t7/8/8/8/R3K^3 / W/j",
+            "chess <- ōgi tokin",
+            "7k^/8/8/+f7/8/8/8/R3K^3 / W/j",
             "7k^/8/8/R7/8/8/8/4K^3 f/ j/W",
+        ),
+        (
+            "chess <- ōgi free gold",
+            "7k^/8/8/+g7/8/8/8/R3K^3 / W/j",
+            "7k^/8/8/R7/8/8/8/4K^3 g/ j/W",
+        ),
+        (
+            "chess <- ōgi dragon",
+            "7k^/8/8/+r7/8/8/8/R3K^3 / W/j",
+            "7k^/8/8/R7/8/8/8/4K^3 r/ j/W",
         ),
         // Case 3: ōgi takes a chess piece -> ōgi Fu of the ōgi side, droppable.
         (
@@ -92,7 +103,7 @@ fn captures_transform_the_piece_in_hand() {
         // Case 1: xiongqi takes an ōgi Tokin -> demoted Fu, inert.
         (
             "xiongqi <- ōgi tokin (case 1)",
-            "7k^/8/8/t7/8/8/8/R3G^3 / C/j",
+            "7k^/8/8/+f7/8/8/8/R3G^3 / C/j",
             "7k^/8/8/R7/8/8/8/4G^3 f/ j/C",
         ),
         // Case 3: ōgi takes a xiongqi piece -> ōgi Fu, droppable.
@@ -126,6 +137,12 @@ fn captures_transform_the_piece_in_hand() {
             "pure ōgi",
             "7k^/8/8/r7/8/8/8/R3K^3 / J/j",
             "7k^/8/8/R7/8/8/8/4K^3 R/ j/J",
+        ),
+        // Pure ōgi, a promoted piece: demoted, and the case flips.
+        (
+            "pure ōgi, promoted",
+            "7k^/8/8/+s7/8/8/8/R3K^3 / J/j",
+            "7k^/8/8/R7/8/8/8/4K^3 S/ j/J",
         ),
         // Pure xiongqi: identity, opponent's case kept, inert.
         (

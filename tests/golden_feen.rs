@@ -32,10 +32,10 @@ use sashite_sanki_engine::position::Position;
 /// double step. First to move.
 const CHESS_START: &str = "-rnbqk^bn-r/+p+p+p+p+p+p+p+p/8/8/8/8/+P+P+P+P+P+P+P+P/-RNBQK^BN-R / W/w";
 
-/// Ōgi (8×8 shōgi): Princess `i`/`I`, royal King, Fu `+f`/`+F` for the double
-/// step, Rooks `-r`/`-R` (castling right retained but blocked at the start —
-/// ōgi castles as chess does, 2026-07-27). Empty hands (Sashité convention).
-const OGI_START: &str = "-rnbik^bn-r/+f+f+f+f+f+f+f+f/8/8/8/8/+F+F+F+F+F+F+F+F/-RNBIK^BN-R / J/j";
+/// Ōgi (8×8 shōgi): three ranks a side — Lances, Knights, Silvers, the Gold
+/// and the royal King; the Rook and the Bishop; eight Fu — and no marker: ōgi
+/// has neither castling nor double step. Empty hands (Sashité convention).
+const OGI_START: &str = "lnsgk^snl/1r4b1/ffffffff/8/8/FFFFFFFF/1B4R1/LNSGK^SNL / J/j";
 
 /// Xiongqi (8×8 xiangqi): royal General `g^`/`G^`, Empress `e`/`E`, Bear `b`/`B`,
 /// Soldiers `+s`/`+S` for the double step, Chariots `-r`/`-R` (castling right
@@ -46,8 +46,9 @@ const XIONGQI_START: &str =
 
 /// Multi-variant game: the first player plays chess (ranks 1-2), the second ōgi
 /// (ranks 7-8), on the same board. Style-turn `W/j` (first chess to move, second
-/// ōgi). Both variants castle, so both back ranks carry the `-R` markers.
-const MIXED_START: &str = "-rnbik^bn-r/+f+f+f+f+f+f+f+f/8/8/8/8/+P+P+P+P+P+P+P+P/-RNBQK^BN-R / W/j";
+/// ōgi). Chess keeps its markers; the ōgi Gold starts promoted, as the Free
+/// Gold `+g` (`rules-of-ogi.md` § Cross-variant play).
+const MIXED_START: &str = "lns+gk^snl/1r4b1/ffffffff/8/8/8/+P+P+P+P+P+P+P+P/-RNBQK^BN-R / W/j";
 
 /// A time control generous enough never to flag: the canonical FEEN produced by a
 /// move depends only on the rule system, not on the clock.
@@ -120,10 +121,28 @@ fn marker_canonicalization_after_a_move() {
             "4k^3/8/8/8/8/8/4K^3/R6R / w/W",
         ),
         (
-            "ōgi kingside castling relocates the Rook and strips its marker",
+            "ōgi promotion sets the `+` state",
+            "4k^3/8/8/3S4/8/8/8/4K^3 / J/j",
+            "[\"d5\",\"d6\",\"promotedsilver\"]",
+            "4k^3/8/3+S4/8/8/8/8/4K^3 / j/J",
+        ),
+        (
+            "an ōgi promoted piece keeps its `+` when it moves, out of the zone too",
+            "4k^3/8/3+S4/8/8/8/8/4K^3 / J/j",
+            "[\"d6\",\"d5\",null]",
+            "4k^3/8/8/3+S4/8/8/8/4K^3 / j/J",
+        ),
+        (
+            "an ōgi Dragon beside its King is no castling right to recompose",
             "4k^3/8/8/8/8/8/8/4K^2+R / J/j",
-            "[\"e1\",\"g1\",null]",
-            "4k^3/8/8/8/8/8/8/5RK^1 / j/J",
+            "[\"e1\",\"e2\",null]",
+            "4k^3/8/8/8/8/8/4K^3/7+R / j/J",
+        ),
+        (
+            "an ōgi Fu leaving its starting rank had no marker to lose",
+            "4k^3/8/8/8/8/F7/8/4K^3 / J/j",
+            "[\"a3\",\"a4\",null]",
+            "4k^3/8/8/8/F7/8/8/4K^3 / j/J",
         ),
         (
             "xiongqi General move strips both Chariots' castling rights",
@@ -149,6 +168,8 @@ fn markers_preserved_by_the_round_trip() {
         "-k^7/R7/8/8/8/8/8/7K^ / w/W",    // check: -k^
         "4k^3/8/8/8/p-P6/8/8/4K^3 / w/W", // en passant: -P
         "4k^3/8/8/8/8/8/4K^3/R6R / w/W",  // castling rights lost: R
+        "4k^3/8/3+S4/8/8/8/8/4K^3 / j/J", // ōgi promotion: +S
+        "4k^3/8/8/8/8/8/4K^3/7+R / j/J",  // ōgi Dragon: +R
     ] {
         let position = Position::parse(feen).expect("valid FEEN");
         assert_eq!(position.to_feen(), feen);

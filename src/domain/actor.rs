@@ -4,19 +4,28 @@
 //! In the `[source, destination, actor]` encoding (see `move-encoding-sanki.md`),
 //! the third element is non-`null` in exactly two cases:
 //! - **drop** (source `null`): it names the piece being placed;
-//! - **choice transformation**: it names the chosen promotion target.
+//! - **choice transformation**: it names the chosen promotion target — or, for
+//!   an ōgi zone promotion, the promoted form the mover chose to take.
 //!
 //! The piece-name format is `^[a-z]{1,16}$`. The recognized vocabulary is
-//! variant-specific, and coincides with the actor's single use for that variant:
+//! variant-specific:
 //! - **chess** — promotion targets: queen, rook, bishop, knight;
-//! - **ōgi** — drop pieces: fu, rook, bishop, knight, princess
-//!   (the Fu→Tokin promotion is automatic and unique, hence carries no actor);
+//! - **ōgi** — drop pieces (`sei-sanki.md`, revision note of 14 October 2026):
+//!   fu, lance, knight, silver, gold, bishop, rook; and promoted forms
+//!   (`frontend-logic.md` § Promotion): tokin, promotedlance, promotedknight,
+//!   promotedsilver, freegold, horse, dragon;
 //! - **xiongqi** — promotion targets: chariot, knight, bear, empress.
 //!
-//! The table returns the **base letter** (uppercase); case, which encodes the
+//! The tables return the **base letter** (uppercase); case, which encodes the
 //! side, is applied by the caller (`legality`/`apply`) according to the player
 //! to move. A name outside the variant's vocabulary yields `None`, which makes
 //! the move illegal in its context.
+//!
+//! Two tables, because ōgi names two things chess and xiongqi do not tell
+//! apart: [`ActorName::letter_for`] names a piece by its **letter** (a chess or
+//! xiongqi promotion target, an ōgi piece in hand); and
+//! [`ActorName::promoted_letter_for`] names the **promoted form** of a letter,
+//! which ōgi writes as the same letter under the state `+`.
 
 use crate::domain::variant::Variant;
 
@@ -60,7 +69,7 @@ impl ActorName {
     /// The name that designates the piece of base letter `letter` (uppercase)
     /// in `variant` — the inverse of [`letter_for`](Self::letter_for) — or
     /// `None` if the letter is not one the variant's actor vocabulary names
-    /// (a promotion target in chess and xiongqi, a droppable piece in ōgi).
+    /// (a promotion target in chess and xiongqi, a piece in hand in ōgi).
     #[must_use]
     pub fn for_letter(variant: Variant, letter: char) -> Option<Self> {
         let name = match variant {
@@ -73,10 +82,12 @@ impl ActorName {
             },
             Variant::Ogi => match letter {
                 'F' => "fu",
-                'R' => "rook",
-                'B' => "bishop",
+                'L' => "lance",
                 'N' => "knight",
-                'I' => "princess",
+                'S' => "silver",
+                'G' => "gold",
+                'B' => "bishop",
+                'R' => "rook",
                 _ => return None,
             },
             Variant::Xiongqi => match letter {
@@ -107,10 +118,12 @@ impl ActorName {
             },
             Variant::Ogi => match self.0.as_str() {
                 "fu" => Some('F'),
-                "rook" => Some('R'),
-                "bishop" => Some('B'),
+                "lance" => Some('L'),
                 "knight" => Some('N'),
-                "princess" => Some('I'),
+                "silver" => Some('S'),
+                "gold" => Some('G'),
+                "bishop" => Some('B'),
+                "rook" => Some('R'),
                 _ => None,
             },
             Variant::Xiongqi => match self.0.as_str() {
@@ -120,6 +133,44 @@ impl ActorName {
                 "empress" => Some('E'),
                 _ => None,
             },
+        }
+    }
+
+    /// The name of the **promoted form** of the piece of base letter `letter`
+    /// (uppercase) in `variant`, where the variant promotes a piece to the
+    /// same letter under the state `+` — ōgi, whose seven promotions are
+    /// named in `frontend-logic.md` § Promotion; `None` otherwise (a chess or
+    /// xiongqi promotion changes the letter, and [`for_letter`](Self::for_letter)
+    /// names its target).
+    #[must_use]
+    pub fn for_promoted(variant: Variant, letter: char) -> Option<Self> {
+        let name = match (variant, letter) {
+            (Variant::Ogi, 'F') => "tokin",
+            (Variant::Ogi, 'L') => "promotedlance",
+            (Variant::Ogi, 'N') => "promotedknight",
+            (Variant::Ogi, 'S') => "promotedsilver",
+            (Variant::Ogi, 'G') => "freegold",
+            (Variant::Ogi, 'B') => "horse",
+            (Variant::Ogi, 'R') => "dragon",
+            _ => return None,
+        };
+        Some(Self(name.to_owned()))
+    }
+
+    /// The base letter whose **promoted form** this name designates in
+    /// `variant` — the inverse of [`for_promoted`](Self::for_promoted) — or
+    /// `None` if it names none.
+    #[must_use]
+    pub fn promoted_letter_for(&self, variant: Variant) -> Option<char> {
+        match (variant, self.0.as_str()) {
+            (Variant::Ogi, "tokin") => Some('F'),
+            (Variant::Ogi, "promotedlance") => Some('L'),
+            (Variant::Ogi, "promotedknight") => Some('N'),
+            (Variant::Ogi, "promotedsilver") => Some('S'),
+            (Variant::Ogi, "freegold") => Some('G'),
+            (Variant::Ogi, "horse") => Some('B'),
+            (Variant::Ogi, "dragon") => Some('R'),
+            _ => None,
         }
     }
 }
@@ -204,15 +255,55 @@ mod tests {
 
     #[test]
     fn table_ogi() {
-        assert_eq!(name("fu").letter_for(Variant::Ogi), Some('F'));
-        assert_eq!(name("rook").letter_for(Variant::Ogi), Some('R'));
-        assert_eq!(name("bishop").letter_for(Variant::Ogi), Some('B'));
-        assert_eq!(name("knight").letter_for(Variant::Ogi), Some('N'));
-        assert_eq!(name("princess").letter_for(Variant::Ogi), Some('I'));
+        for (piece, letter) in [
+            ("fu", 'F'),
+            ("lance", 'L'),
+            ("knight", 'N'),
+            ("silver", 'S'),
+            ("gold", 'G'),
+            ("bishop", 'B'),
+            ("rook", 'R'),
+        ] {
+            assert_eq!(name(piece).letter_for(Variant::Ogi), Some(letter));
+            assert_eq!(
+                ActorName::for_letter(Variant::Ogi, letter),
+                Some(name(piece))
+            );
+        }
         // Outside the ōgi vocabulary.
         assert_eq!(name("queen").letter_for(Variant::Ogi), None);
         assert_eq!(name("chariot").letter_for(Variant::Ogi), None);
-        assert_eq!(name("tokin").letter_for(Variant::Ogi), None); // a captured Tokin is held as Fu
+        assert_eq!(name("king").letter_for(Variant::Ogi), None);
+        // A promoted form is never in hand: it names no piece to place.
+        assert_eq!(name("tokin").letter_for(Variant::Ogi), None);
+        assert_eq!(name("dragon").letter_for(Variant::Ogi), None);
+    }
+
+    #[test]
+    fn table_ogi_promoted_forms() {
+        for (form, letter) in [
+            ("tokin", 'F'),
+            ("promotedlance", 'L'),
+            ("promotedknight", 'N'),
+            ("promotedsilver", 'S'),
+            ("freegold", 'G'),
+            ("horse", 'B'),
+            ("dragon", 'R'),
+        ] {
+            assert_eq!(name(form).promoted_letter_for(Variant::Ogi), Some(letter));
+            assert_eq!(
+                ActorName::for_promoted(Variant::Ogi, letter),
+                Some(name(form))
+            );
+            // Ōgi's alone: chess and xiongqi promote to another letter.
+            assert_eq!(name(form).promoted_letter_for(Variant::Chess), None);
+            assert_eq!(name(form).promoted_letter_for(Variant::Xiongqi), None);
+        }
+        // The King does not promote; a piece's own name is not its promoted form's.
+        assert_eq!(ActorName::for_promoted(Variant::Ogi, 'K'), None);
+        assert_eq!(name("fu").promoted_letter_for(Variant::Ogi), None);
+        assert_eq!(name("gold").promoted_letter_for(Variant::Ogi), None);
+        assert_eq!(ActorName::for_promoted(Variant::Chess, 'P'), None);
     }
 
     #[test]
