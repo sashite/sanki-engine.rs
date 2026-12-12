@@ -37,12 +37,19 @@ const CHESS_START: &str = "-rnbqk^bn-r/+p+p+p+p+p+p+p+p/8/8/8/8/+P+P+P+P+P+P+P+P
 /// has neither castling nor double step. Empty hands (Sashité convention).
 const OGI_START: &str = "lnsgk^snl/1r4b1/ffffffff/8/8/FFFFFFFF/1B4R1/LNSGK^SNL / J/j";
 
-/// Xiongqi (8×8 xiangqi): royal General `g^`/`G^`, Empress `e`/`E`, Bear `b`/`B`,
-/// Soldiers `+s`/`+S` for the double step, Chariots `-r`/`-R` (castling right
-/// retained but blocked at the start — xiongqi castles as chess does,
-/// 2026-07-27).
-const XIONGQI_START: &str =
-    "-rnbeg^bn-r/+s+s+s+s+s+s+s+s/8/8/8/8/+S+S+S+S+S+S+S+S/-RNBEG^BN-R / C/c";
+/// Xiongqi (8×8 xiangqi): sixteen pieces a side on three ranks — Chariots,
+/// Horses, Bears, the Empress and the royal King; two Cannons on the open b-
+/// and g-files; six Soldiers — and no marker: xiongqi has neither castling
+/// nor double step (`rules-of-xiongqi.md` § Initial Setup).
+const XIONGQI_START: &str = "rhbek^bhr/1c4c1/s1ssss1s/8/8/S1SSSS1S/1C4C1/RHBEK^BHR / C/c";
+
+/// Chess against xiongqi, and xiongqi against chess: three empty ranks between
+/// the armies; the chess tokens carry their markers, the xiongqi tokens none
+/// (`interactions-chess-xiongqi.md` § Initial Positions).
+const CHESS_XIONGQI_START: &str =
+    "rhbek^bhr/1c4c1/s1ssss1s/8/8/8/+P+P+P+P+P+P+P+P/-RNBQK^BN-R / W/c";
+const XIONGQI_CHESS_START: &str =
+    "-rnbqk^bn-r/+p+p+p+p+p+p+p+p/8/8/8/S1SSSS1S/1C4C1/RHBEK^BHR / C/w";
 
 /// Multi-variant game: the first player plays chess (ranks 1-2), the second ōgi
 /// (ranks 7-8), on the same board. Style-turn `W/j` (first chess to move, second
@@ -70,7 +77,14 @@ fn canonical_after(feen: &str, move_src: &str) -> String {
 
 #[test]
 fn initial_positions_round_trip() {
-    for feen in [CHESS_START, OGI_START, XIONGQI_START, MIXED_START] {
+    for feen in [
+        CHESS_START,
+        OGI_START,
+        XIONGQI_START,
+        MIXED_START,
+        CHESS_XIONGQI_START,
+        XIONGQI_CHESS_START,
+    ] {
         let position = Position::parse(feen).expect("valid initial position");
         assert_eq!(
             position.to_feen(),
@@ -145,10 +159,40 @@ fn marker_canonicalization_after_a_move() {
             "4k^3/8/8/8/F7/8/8/4K^3 / j/J",
         ),
         (
-            "xiongqi General move strips both Chariots' castling rights",
-            "1g^6/8/8/8/8/8/8/+R3G^2+R / C/c",
+            "a xiongqi Chariot beside its King has no marker to recompose",
+            "1k^6/8/8/8/8/8/8/R3K^2R / C/c",
             "[\"e1\",\"e2\",null]",
-            "1g^6/8/8/8/8/8/4G^3/R6R / c/C",
+            "1k^6/8/8/8/8/8/4K^3/R6R / c/C",
+        ),
+        (
+            "a xiongqi Soldier leaving its starting rank had no marker to lose",
+            XIONGQI_START,
+            "[\"e3\",\"e4\",null]",
+            "rhbek^bhr/1c4c1/s1ssss1s/8/4S3/S1SS1S1S/1C4C1/RHBEK^BHR / c/C",
+        ),
+        (
+            "a Soldier that declines its promotion stands bare on the last rank",
+            "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+            "[\"d7\",\"d8\",null]",
+            "3S4/8/7k^/8/8/8/8/4K^3 / c/C",
+        ),
+        (
+            "check marker set by the face of the xiongqi King",
+            "3k^4/8/8/8/8/P7/8/4K^3 / c/W",
+            "[\"d8\",\"e8\",null]",
+            "4k^3/8/8/8/8/P7/8/4-K^3 / W/c",
+        ),
+        (
+            "castling right blocked by the face on the King's landing square",
+            "7k^/8/8/8/8/8/7+P/+R3K^2+R / c/W",
+            "[\"h8\",\"g8\",null]",
+            "6k^1/8/8/8/8/8/7+P/+R3K^2-R / W/c",
+        ),
+        (
+            "en passant marker set for a xiongqi Soldier beside the skipped square",
+            "4k^3/8/8/8/8/3s4/4+P3/K^7 / W/c",
+            "[\"e2\",\"e4\",null]",
+            "4k^3/8/8/8/4-P3/3s4/8/K^7 / c/W",
         ),
     ];
 

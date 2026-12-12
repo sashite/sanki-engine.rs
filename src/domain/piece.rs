@@ -41,7 +41,7 @@ impl Piece {
     }
 
     /// True if the piece is **royal** (its capture ends the game) — terminal
-    /// marker `^`. In Sanki: the King (`K^`) and the General (`G^`).
+    /// marker `^`. In Sanki: the King (`K^`) of each of the three variants.
     #[inline]
     #[must_use]
     pub fn is_royal(self) -> bool {
@@ -57,7 +57,7 @@ impl Piece {
     }
 
     /// *Enhanced* state (`+`) — double-step eligibility and castling right in
-    /// chess and xiongqi, the **promotion** in ōgi.
+    /// chess, the **promotion** in ōgi; no xiongqi piece bears it.
     #[inline]
     #[must_use]
     pub fn is_enhanced(self) -> bool {
@@ -166,8 +166,8 @@ mod tests {
 
     #[test]
     fn royals() {
-        assert!(piece("K^").is_royal()); // chess/ōgi king
-        assert!(piece("g^").is_royal()); // xiongqi general
+        assert!(piece("K^").is_royal()); // the King of the three variants
+        assert!(piece("k^").is_royal());
         assert!(!piece("R").is_royal());
         assert!(!piece("q").is_royal());
     }
@@ -175,9 +175,10 @@ mod tests {
     #[test]
     fn type_letter_is_uppercase() {
         assert_eq!(piece("K^").kind_letter(), 'K');
-        assert_eq!(piece("g^").kind_letter(), 'G');
+        assert_eq!(piece("k^").kind_letter(), 'K');
         assert_eq!(piece("p").kind_letter(), 'P');
-        assert_eq!(piece("-s").kind_letter(), 'S');
+        assert_eq!(piece("-p").kind_letter(), 'P');
+        assert_eq!(piece("s").kind_letter(), 'S');
         assert_eq!(piece("+f").kind_letter(), 'F');
         assert_eq!(piece("e").kind_letter(), 'E');
     }

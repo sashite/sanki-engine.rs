@@ -10,5 +10,9 @@ exercised by the arbiter crate.
 
 **In transit to `sashite.sanki.kernel/2`.** The ōgi vectors of `legality.json`
 are those of the ōgi of `kernel/2` (`rules-of-ogi.md`, revision of 14 October
-2026): computed by this engine, they are ahead of the source of truth, which
-still carries the ōgi of `kernel/1`, until the corpus itself is revised.
+2026), and its xiongqi and chess–xiongqi vectors those of the xiongqi of
+`kernel/2` (`rules-of-xiongqi.md` and `interactions-chess-xiongqi.md`,
+revision of 10 December 2026): computed by this engine, they are ahead of the
+source of truth, which still carries the ōgi and the xiongqi of `kernel/1`,
+until the corpus itself is revised. No vector yet covers the ōgi–xiongqi
+pairing.

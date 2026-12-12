@@ -1,9 +1,10 @@
 //! Sliders: pure geometry of pieces that slide along directions, without
 //! leaping, stopping at the first occupied square.
 //!
-//! Used by the Rook / Chariot's move (orthogonal), the Bishop / Bear (diagonal),
-//! the Queen (all eight), the Empress's sliding component (orthogonal), and the
-//! General's capture (orthogonal).
+//! Used by the Rook / Chariot (orthogonal), the Bishop (diagonal), the Queen
+//! (all eight), the sliding component of the xiongqi Empress (diagonal) and of
+//! the ōgi Dragon and Horse, the Lance and the Free Gold (their own
+//! directions).
 //!
 //! Two operations, both parameterized by an [`Occupancy`] view:
 //! - [`destinations`]: the squares reachable as a **move** (empty squares

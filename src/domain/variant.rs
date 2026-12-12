@@ -26,25 +26,41 @@ pub enum Variant {
 impl Variant {
     /// Whether the variant **castles**: its table has a castling possibility,
     /// and its Rook bears the right as a state (`+R` available now, `-R`
-    /// retained but blocked). Ōgi does not: its `+R` is the Dragon.
+    /// retained but blocked). Chess alone does: the ōgi `+R` is the Dragon,
+    /// and a xiongqi Chariot bears no marker at all.
     #[inline]
     #[must_use]
     pub const fn castles(self) -> bool {
         match self {
-            Self::Chess | Self::Xiongqi => true,
-            Self::Ogi => false,
+            Self::Chess => true,
+            Self::Ogi | Self::Xiongqi => false,
         }
     }
 
     /// Whether the variant's foot-soldier **double-steps** from its home rank:
     /// it then bears the eligibility as a state (`+`), and the en-passant
-    /// window as another (`-`). The ōgi Fu does not: `+F` is the Tokin.
+    /// window as another (`-`). Chess alone does: `+F` is the ōgi Tokin, and a
+    /// xiongqi Soldier bears no marker at all.
     #[inline]
     #[must_use]
     pub const fn double_steps(self) -> bool {
         match self {
-            Self::Chess | Self::Xiongqi => true,
-            Self::Ogi => false,
+            Self::Chess => true,
+            Self::Ogi | Self::Xiongqi => false,
+        }
+    }
+
+    /// The letters of the variant's royals that have the **face** (*Kernel —
+    /// Sanki* §I.3, A1′; the manifest's `variants.<v>.face`): a royal of one
+    /// of these letters threatens every square of its file and of its rank
+    /// that an unbroken run of empty squares joins it to, and captures
+    /// nothing there. The xiongqi King has it; no chess or ōgi royal does.
+    #[inline]
+    #[must_use]
+    pub const fn face(self) -> &'static [char] {
+        match self {
+            Self::Chess | Self::Ogi => &[],
+            Self::Xiongqi => &['K'],
         }
     }
 }

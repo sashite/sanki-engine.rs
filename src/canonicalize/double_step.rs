@@ -1,11 +1,12 @@
-//! Double-step marker (`+P` / `+S`) recomposition.
+//! Double-step marker (`+P`) recomposition.
 //!
-//! In the variants whose foot soldier double-steps — chess (Pawn `P`) and
-//! xiongqi (Soldier `S`) — every foot soldier starts on its home rank
-//! carrying the enhanced prefix `+`, marking eligibility for the double step.
-//! The ōgi Fu has no double step: its `+F` is the Tokin, another piece, which
-//! this recomposition never reads (a foot soldier is told by its kind,
-//! [`crate::movement::kind::is_foot_soldier`], not by its letter).
+//! In the variant whose foot soldier double-steps — chess (Pawn `P`) — every
+//! foot soldier starts on its home rank carrying the enhanced prefix `+`,
+//! marking eligibility for the double step. The ōgi Fu has no double step:
+//! its `+F` is the Tokin, another piece, which this recomposition never reads
+//! (a foot soldier is told by its kind,
+//! [`crate::movement::kind::is_foot_soldier`], not by its letter). The xiongqi
+//! Soldier has none either, and bears no marker at all.
 //! Per the variant rules the prefix is **stripped on the foot soldier's first
 //! move** (single or double step) and **never returns** — and a *dropped* foot
 //! soldier enters without it, even onto the home rank.
@@ -147,9 +148,22 @@ mod tests {
     }
 
     #[test]
-    fn strips_xiongqi_soldier_off_home_rank() {
-        // `+S` (xiongqi) on e5: stale marker removed (covers the letter S).
-        let after = recompose(&pos("4g^3/8/8/4+S3/8/8/8/4G^3 / C/c")).expect("recomposition");
-        assert_eq!(token_at(&after, "e5"), Some("S".to_owned()));
+    fn a_xiongqi_soldier_has_no_marker_to_strip() {
+        // The Soldier does not double-step and starts bare: the initial
+        // position, and a position in play, come back unchanged.
+        for feen in [
+            "rhbek^bhr/1c4c1/s1ssss1s/8/8/S1SSSS1S/1C4C1/RHBEK^BHR / C/c",
+            "4k^3/8/2s5/4S3/8/8/8/4K^3 / C/c",
+        ] {
+            let after = recompose(&pos(feen)).expect("recomposition");
+            assert_eq!(after.to_feen(), feen, "FEEN unchanged");
+        }
+        // Against chess the Pawn's stale `+` is stripped beside it, and a
+        // Soldier standing on a Pawn's home rank gains nothing.
+        let after = recompose(&pos("4k^3/8/8/8/4+P3/8/3s4/4K^3 / W/c")).expect("recomposition");
+        assert_eq!(token_at(&after, "e4"), Some("P".to_owned()));
+        assert_eq!(token_at(&after, "d2"), Some("s".to_owned()));
+        let after = recompose(&pos("k^7/3S4/8/8/8/8/8/4K^3 / C/w")).expect("recomposition");
+        assert_eq!(token_at(&after, "d7"), Some("S".to_owned()));
     }
 }

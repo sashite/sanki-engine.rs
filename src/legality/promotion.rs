@@ -1,14 +1,16 @@
 //! Promotion — resolving the transformed piece.
 //!
-//! A variant promotes in one of two ways (*Kernel — Sanki* §I.4, condition 2),
-//! read on the variant of the **moved piece's style**:
+//! A variant promotes in one of three ways (*Kernel — Sanki* §I.4, condition
+//! 2), read on the variant of the **moved piece's style**:
 //!
-//! - **last-rank promotion** (chess, xiongqi): a foot-soldier that **reaches
-//!   the last rank by a forward move** (rank 8 for the first player, rank 1
-//!   for the second) promotes, and must; the actor names the target, another
-//!   letter. The forwardness matters for the xiongqi Soldier's sideways step:
-//!   a move ALONG the last rank does not promote (playing-principles §5 "by a
-//!   forward move").
+//! - **last-rank promotion** (chess): a Pawn that **reaches the last rank**
+//!   (rank 8 for the first player, rank 1 for the second) promotes, and must;
+//!   the actor names the target, another letter.
+//! - **optional last-rank promotion** (xiongqi): a Soldier move that **ends on
+//!   the last rank** — the forward move that reaches it, or a sideways step
+//!   or capture **along** it — *may* promote, the mover choosing: the actor
+//!   names the target, another letter, or is absent. A Soldier that declines
+//!   stays a Soldier, and may promote by any later move along that rank.
 //! - **zone promotion** (ōgi): a board move of an **unpromoted** piece — every
 //!   ōgi piece but the King — that **starts or ends in the mover's promotion
 //!   zone** (the three ranks farthest from the mover) *may* promote it, the
@@ -19,11 +21,11 @@
 //!
 //! | Variant | What promotes | Targets | Actor |
 //! |---------|---------------|---------|-------|
-//! | chess   | Pawn `P`, on the last rank | `Q` `R` `B` `N` | **required** (names the target) |
-//! | xiongqi | Soldier `S`, on the last rank | `R` `N` `B` `E` | **required** |
+//! | chess   | Pawn `P`, reaching the last rank | `Q` `R` `B` `N` | **required** (names the target) |
+//! | xiongqi | Soldier `S`, on a move ending on the last rank | `R` `H` `B` `E` | **optional** (names the target) |
 //! | ōgi     | `F` `L` `N` `S` `G` `B` `R`, in the zone | `+F` `+L` `+N` `+S` `+G` `+B` `+R` | **optional** (names the promoted form), required in the forced cases |
 //!
-//! A move that does not promote must carry **no** actor. Drops never promote
+//! A move that cannot promote must carry **no** actor. Drops never promote
 //! and belong to [`crate::legality::drops`].
 //!
 //! This module decides the resulting **piece**; cleaning up the transient
@@ -65,28 +67,26 @@ pub fn resolve_promotion(
     let kind = Kind::of_piece(mover, variants);
     match variant {
         Variant::Ogi => zone_promotion(kind, mover, from, to, actor),
-        Variant::Chess | Variant::Xiongqi => {
-            last_rank_promotion(variant, kind, mover, from, to, actor)
-        }
+        Variant::Chess => last_rank_promotion(variant, kind, mover, to, actor, true),
+        Variant::Xiongqi => last_rank_promotion(variant, kind, mover, to, actor, false),
     }
 }
 
-/// Last-rank promotion (chess, xiongqi): mandatory, the actor naming the
-/// target.
+/// Last-rank promotion (chess, xiongqi): on a foot-soldier move that ends on
+/// the mover's last rank, the actor names the target. `mandatory` is the
+/// chess rule — the Pawn must promote; without it the promotion is the
+/// mover's option — the xiongqi rule, under which the Soldier may also
+/// promote by a move **along** the last rank, where it may stand unpromoted.
+/// (A Pawn never moves along a rank, so the test on `to` alone serves both.)
 fn last_rank_promotion(
     variant: Variant,
     kind: Option<Kind>,
     mover: Piece,
-    from: Square,
     to: Square,
     actor: Option<&ActorName>,
+    mandatory: bool,
 ) -> Result<Option<Piece>, PromotionError> {
-    // Forward move onto the last rank. A foot soldier never moves backward, so
-    // a rank change IS a forward move; the equality case is the xiongqi
-    // Soldier's sideways step along the last rank, which does not promote.
-    let promotes = kind == Some(Kind::FootSoldier)
-        && to.rank() == last_rank(mover.side())
-        && to.rank() != from.rank();
+    let promotes = kind == Some(Kind::FootSoldier) && to.rank() == last_rank(mover.side());
 
     if !promotes {
         // Off the promotion rank (or non-promotable piece): no actor is expected.
@@ -98,7 +98,9 @@ fn last_rank_promotion(
 
     // Choice promotion: the actor names the target, validated by the table.
     match actor {
-        None => Err(PromotionError::ActorRequired),
+        // No target named: the Pawn must promote; the Soldier declines.
+        None if mandatory => Err(PromotionError::ActorRequired),
+        None => Ok(None),
         Some(name) => {
             let target = name
                 .letter_for(variant)
@@ -196,9 +198,9 @@ const fn last_rank(side: Side) -> u8 {
 /// A promotion-resolution error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromotionError {
-    /// The move must promote but no actor names the target: a chess or xiongqi
-    /// foot-soldier reaching the last rank, or an ōgi piece that would be left
-    /// without a move (a forced promotion).
+    /// The move must promote but no actor names the target: a chess Pawn
+    /// reaching the last rank, or an ōgi piece that would be left without a
+    /// move (a forced promotion). A xiongqi Soldier never must.
     ActorRequired,
     /// An actor is present where none is expected (a move that cannot promote:
     /// off the last rank or off the zone, a promoted piece, a King).
@@ -296,17 +298,177 @@ mod tests {
         );
     }
 
+    // --- Xiongqi: optional last-rank promotion -------------------------------
+
+    /// The four pieces a Soldier may become, with their letters.
+    const XIONGQI_TARGETS: [(&str, &str); 4] = [
+        ("chariot", "R"),
+        ("horse", "H"),
+        ("bear", "B"),
+        ("empress", "E"),
+    ];
+
     #[test]
-    fn xiongqi_promotion_empress() {
+    fn xiongqi_soldier_promotes_to_one_of_four_pieces_in_its_own_case() {
+        for (name, letter) in XIONGQI_TARGETS {
+            let got =
+                resolve_promotion(XIONGQI, piece("S"), sq("d7"), sq("d8"), Some(&actor(name)))
+                    .expect("legal");
+            assert_eq!(token_of(got), letter, "{name}");
+            let got =
+                resolve_promotion(XIONGQI, piece("s"), sq("d2"), sq("d1"), Some(&actor(name)))
+                    .expect("legal");
+            assert_eq!(token_of(got), letter.to_lowercase(), "{name}");
+        }
+    }
+
+    #[test]
+    fn xiongqi_promotion_may_be_declined() {
+        // No actor on the move that reaches the last rank: the Soldier stays
+        // a Soldier — where the chess Pawn must name a target.
+        assert_eq!(
+            resolve_promotion(XIONGQI, piece("S"), sq("d7"), sq("d8"), None),
+            Ok(None)
+        );
+        assert_eq!(
+            resolve_promotion(XIONGQI, piece("s"), sq("d2"), sq("d1"), None),
+            Ok(None)
+        );
+        assert_eq!(
+            resolve_promotion(CHESS, piece("P"), sq("d7"), sq("d8"), None),
+            Err(PromotionError::ActorRequired)
+        );
+    }
+
+    #[test]
+    fn xiongqi_soldier_promotes_by_a_later_move_along_the_last_rank() {
+        // A Soldier standing unpromoted on its last rank moves sideways, and
+        // each such move is again an occasion to promote or to decline.
+        for (from, to) in [("d8", "e8"), ("d8", "c8"), ("a8", "b8")] {
+            assert_eq!(
+                resolve_promotion(XIONGQI, piece("S"), sq(from), sq(to), None),
+                Ok(None),
+                "{from}-{to} declined"
+            );
+            for (name, letter) in XIONGQI_TARGETS {
+                let got =
+                    resolve_promotion(XIONGQI, piece("S"), sq(from), sq(to), Some(&actor(name)))
+                        .expect("legal");
+                assert_eq!(token_of(got), letter, "{from}-{to} {name}");
+            }
+        }
+        // The second player's last rank is rank 1.
         let got = resolve_promotion(
             XIONGQI,
-            piece("S"),
-            sq("d7"),
-            sq("d8"),
+            piece("s"),
+            sq("d1"),
+            sq("e1"),
+            Some(&actor("horse")),
+        )
+        .expect("legal");
+        assert_eq!(token_of(got), "h");
+    }
+
+    #[test]
+    fn xiongqi_soldier_never_becomes_a_cannon_a_king_or_a_soldier() {
+        for name in [
+            "cannon", "king", "soldier", "general", "knight", "queen", "tokin",
+        ] {
+            for (from, to) in [("d7", "d8"), ("d8", "e8")] {
+                assert_eq!(
+                    resolve_promotion(XIONGQI, piece("S"), sq(from), sq(to), Some(&actor(name))),
+                    Err(PromotionError::InvalidTarget),
+                    "{name} {from}-{to}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn xiongqi_no_promotion_off_the_last_rank() {
+        // A forward move short of the last rank, a sideways step past the
+        // river: no promotion, and an actor is refused.
+        for (from, to) in [("d6", "d7"), ("d7", "e7"), ("d5", "c5"), ("d3", "d4")] {
+            assert_eq!(
+                resolve_promotion(XIONGQI, piece("S"), sq(from), sq(to), None),
+                Ok(None)
+            );
+            assert_eq!(
+                resolve_promotion(
+                    XIONGQI,
+                    piece("S"),
+                    sq(from),
+                    sq(to),
+                    Some(&actor("empress"))
+                ),
+                Err(PromotionError::UnexpectedActor),
+                "{from}-{to}"
+            );
+        }
+        // The first player's Soldier on rank 1, the second's on rank 8: their
+        // own first rank is no promotion rank (unreachable, a Soldier never
+        // moves backward — the rank is read by side all the same).
+        assert_eq!(
+            resolve_promotion(
+                XIONGQI,
+                piece("s"),
+                sq("d8"),
+                sq("e8"),
+                Some(&actor("empress"))
+            ),
+            Err(PromotionError::UnexpectedActor)
+        );
+    }
+
+    #[test]
+    fn only_the_soldier_promotes_in_xiongqi() {
+        // Every other xiongqi piece arriving on the last rank keeps its
+        // identity, and an actor is refused — a promoted Soldier among them:
+        // it is a full Chariot, Horse, Bear or Empress.
+        for token in ["K^", "E", "R", "B", "H", "C"] {
+            assert_eq!(
+                resolve_promotion(XIONGQI, piece(token), sq("d7"), sq("d8"), None),
+                Ok(None),
+                "{token}"
+            );
+            assert_eq!(
+                resolve_promotion(
+                    XIONGQI,
+                    piece(token),
+                    sq("d7"),
+                    sq("d8"),
+                    Some(&actor("empress"))
+                ),
+                Err(PromotionError::UnexpectedActor),
+                "{token}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_soldier_is_read_by_its_camp() {
+        // `S` on the last rank of an ōgi camp is a Silver: the ōgi rule — the
+        // zone, its own promoted form — applies, never the xiongqi targets.
+        let pairing = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+        assert_eq!(
+            resolve_promotion(
+                pairing,
+                piece("S"),
+                sq("d7"),
+                sq("d8"),
+                Some(&actor("empress"))
+            ),
+            Err(PromotionError::InvalidTarget)
+        );
+        let got = resolve_promotion(
+            pairing,
+            piece("s"),
+            sq("d2"),
+            sq("d1"),
             Some(&actor("empress")),
         )
         .expect("legal");
-        assert_eq!(token_of(got), "E");
+        assert_eq!(token_of(got), "e");
     }
 
     #[test]
@@ -322,27 +484,6 @@ mod tests {
     fn outside_zone_with_actor_refused() {
         assert_eq!(
             resolve_promotion(CHESS, piece("P"), sq("e4"), sq("e5"), Some(&actor("queen"))),
-            Err(PromotionError::UnexpectedActor)
-        );
-    }
-
-    #[test]
-    fn sideways_step_along_the_last_rank_does_not_promote() {
-        // Forwardness gate: a xiongqi Soldier already on the last rank (crafted
-        // position) stepping SIDEWAYS along it does not promote — and must not
-        // demand an actor.
-        assert_eq!(
-            resolve_promotion(XIONGQI, piece("S"), sq("d8"), sq("e8"), None),
-            Ok(None)
-        );
-        assert_eq!(
-            resolve_promotion(
-                XIONGQI,
-                piece("S"),
-                sq("d8"),
-                sq("e8"),
-                Some(&actor("empress"))
-            ),
             Err(PromotionError::UnexpectedActor)
         );
     }

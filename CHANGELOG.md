@@ -8,11 +8,107 @@ crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Towards `sashite.sanki.kernel/2` (*Kernel — Sanki*, revision of 10 December
 2026), one step at a time. The engine is **in transit** until the last one:
-`rules::KERNEL_ID` still reads `sashite.sanki.kernel/1` while the ōgi below is
-already that of `kernel/2`, and xiongqi and the ōgi–xiongqi pairing are still
-those of `kernel/1`. In this state it implements neither kernel, and
-`rules::verify` refuses the manifest published for `kernel/1` (the GGN
-digests and the ōgi parameters differ): it is not to be released.
+`rules::KERNEL_ID` still reads `sashite.sanki.kernel/1` while the ōgi and the
+xiongqi below are already those of `kernel/2`, and the ōgi–xiongqi pairing —
+the Prisoner, the Cannon that changes camp — is not yet. In this state it
+implements neither kernel, and `rules::verify` refuses the manifest published
+for `kernel/1` (the GGN digests and the parameters differ): it is not to be
+released.
+
+### Step 3 — the xiongqi of `kernel/2`
+
+Xiongqi is rebuilt as `rules-of-xiongqi.md` (revision of 10 December 2026)
+defines it — sixteen pieces a side on three ranks, a King that has the
+**face**, Horses and Cannons, a Soldier without a double step whose promotion
+is an option — with the chess–xiongqi pairing of
+`interactions-chess-xiongqi.md`. The rules of chess and of ōgi are untouched:
+their conformance vectors and perft counts are unchanged, and random games of
+the four pairings without xiongqi replay identically; the ōgi GGN document is
+byte for byte the same, the chess one only loses the xiongqi Soldier as an en
+passant victim (below).
+
+#### Added
+
+- **The face** (*Kernel — Sanki* §I.3, A1′). `movement::attack::is_faced`: a
+  royal whose variant gives it the face — `Variant::face`, the xiongqi King's
+  alone — threatens every square of its file and of its rank that an unbroken
+  run of empty squares joins it to, and captures nothing there.
+  `movement::attack::is_threatened` is *attacked or faced*, and is what check
+  (`legality::check::in_check`), the check marker (A2), royal safety (A6) and
+  the squares a castling royal stands on (A5) now read. Between a xiongqi King
+  and a chess or an ōgi King the face is one-sided; between two xiongqi Kings
+  it is mutual, so that no ply may leave them on an open common line. The face
+  is no movement: it is in no GGN document, and `is_attacked` /
+  `attackers_of` / `attacks_from` are unchanged.
+- **The pieces.** `Kind` gains `Bear` (one square diagonally, or two over an
+  empty *eye*), `XiongqiHorse` (the knight's squares, each through an empty
+  *leg*) and `Cannon` (the Chariot's slide onto empty squares, the capture of
+  the first piece beyond exactly one *screen*), and loses `General`. The
+  xiongqi royal is a `King` (`K^`), stepping as the chess King; the `Empress`
+  is a Bishop and a chess Knight. New geometry components:
+  `movement::lame` (`HORSE`, `BEAR_FAR`) and `movement::cannon`.
+- **Optional promotion** (`legality::promotion`): any Soldier move that ends
+  on the last rank — the forward move that reaches it, or a sideways step or
+  capture along it — may promote to the Chariot, the Horse, the Bear or the
+  Empress (`chariot`, `horse`, `bear`, `empress`), or carry no actor and
+  leave the Soldier a Soldier. `engine::legal_moves` lists such a move five
+  times.
+- `terminal::move_limit::BoardMove` — a board move as the move limit reads
+  it.
+- `rules::variant_entry` publishes `face` for the three variants, and
+  `promotion.kind = "last_rank_optional"` for xiongqi.
+- Tests: the xiongqi and chess–xiongqi vectors of the vendored legality corpus
+  (119, replacing 32), computed by the engine and confirmed one by one —
+  xiongqi against xiongqi by a generator written apart from this crate, chess
+  against xiongqi by the balancing engine the pairing was tuned with; perft
+  from the three xiongqi starts.
+
+#### Changed
+
+- **Breaking — xiongqi.** The initial position
+  (`rhbek^bhr/1c4c1/s1ssss1s/…/S1SSSS1S/1C4C1/RHBEK^BHR`); the letters `K`,
+  `E`, `R`, `B`, `H`, `C`, `S` — `G` and `N` are no longer xiongqi's; no
+  castling, no double step, and no marker on any xiongqi token but its King's
+  `-` (`+R`, `-R`, `+S`, `-S` are no xiongqi pieces); the Soldier moves and
+  captures one square forward, and one square sideways past the river — all it
+  has on its last rank; promotion is optional and never to a Cannon.
+- **Breaking — en passant is one-way.** Only a chess Pawn double-steps, so
+  only a chess Pawn is ever taken en passant: by another Pawn, or by a xiongqi
+  Soldier's sideways step onto the skipped square. No Soldier is marked, and a
+  Pawn never takes one en passant.
+- **Breaking — the move limit.** A foot-soldier's step along its rank that
+  neither captures nor promotes — the Soldier's sideways step — is not
+  irreversible and does not reset the counter (*Kernel — Sanki* §I.8).
+  `terminal::move_limit::{clock_resets, advanced_clock}` take the board move
+  (`Option<BoardMove>`) where they took the mover.
+- **Breaking.** `Variant::castles` and `Variant::double_steps` are true for
+  chess alone. `movement::stepper::destinations` loses its `captures` flag:
+  no piece steps onto empty squares only any more.
+- **Castling against xiongqi.** A chess King castles neither out of, nor
+  through, nor into an open file or rank of the xiongqi King; the Rook's `+`
+  and `-` follow.
+- **GGN documents.** The xiongqi document is that of the new pieces: 16 keys
+  — seven pieces a side, and the King in check —, the Cannon's capture as one
+  possibility per screen square (the one `deny` of the three documents), the
+  Horse's leg and the Bear's eye as `must: empty` squares, the Soldier's
+  sideways possibilities from its last rank; no castling, no state. The chess
+  document loses one possibility per en passant square — the xiongqi Soldier
+  (`c:-s`) is no longer a victim — and is otherwise unchanged; the ōgi
+  document is unchanged. The chess and xiongqi digests change.
+- **Dead positions.** Unchanged in their predicates; two lone Kings, a xiongqi
+  King among them, cannot mate — the face gives a check the other King always
+  steps out of — so the delivered-mate-first order of `terminal::classify` no
+  longer meets `insufficient` on the same ply.
+
+#### Not changed by this step
+
+The ōgi–xiongqi pairing is not yet that of `kernel/2`: an ōgi player captures
+every xiongqi piece as a Fu, the Cannon included — no Prisoner (`F'`), no
+Cannon returned to the hand, no xiongqi drop —, and the xiongqi GGN document
+has neither the Cannon's `*` entries nor the Prisoner's. The capture mutation
+and the dead-position predicates still read a piece by its side's variant.
+`examples/gen_vectors.rs` and `examples/gen_xiongqi_vectors.rs` still curate
+`kernel/1` cases, and stop on the first.
 
 ### Step 2 — the ōgi of `kernel/2`
 

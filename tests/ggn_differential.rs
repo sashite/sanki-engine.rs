@@ -10,6 +10,9 @@
 //!    availability), never for a geometric one.
 //! 2. **The attack relation (A1).** For every square and both sides, the
 //!    engine's `is_attacked` equals the GGN-derived relation.
+//! 3. **The face (A1′) and the threat.** The face is not in the documents: for
+//!    every square and both sides, the engine's `is_faced` equals the relation
+//!    read here from its definition, and `is_threatened` is one or the other.
 
 #![allow(
     clippy::unwrap_used,
@@ -30,7 +33,7 @@ use sashite_sanki_engine::domain::square::Square;
 use sashite_sanki_engine::domain::variant::Variant;
 use sashite_sanki_engine::engine;
 use sashite_sanki_engine::ggn::{self, GgnDocument};
-use sashite_sanki_engine::movement::attack::is_attacked;
+use sashite_sanki_engine::movement::attack::{is_attacked, is_faced, is_threatened};
 use sashite_sanki_engine::movement::kind::is_foot_soldier;
 use sashite_sanki_engine::position::Position;
 
@@ -86,8 +89,54 @@ fn key(mv: &Move, variant: Variant) -> Key {
 fn promotion_actors(variant: Variant) -> &'static [&'static str] {
     match variant {
         Variant::Chess => &["queen", "rook", "bishop", "knight"],
-        Variant::Xiongqi => &["chariot", "knight", "bear", "empress"],
+        Variant::Xiongqi => &["chariot", "horse", "bear", "empress"],
         Variant::Ogi => &[],
+    }
+}
+
+/// The squares of the royals of `by` that have the face, read from its
+/// definition (*Kernel — Sanki* §I.3, A1′) without the engine: a piece of
+/// `by` bearing `^`, of the letter `K`, in a xiongqi camp. (A token no table
+/// lists — `+K^` — is no piece, and has no face; a derived one between two
+/// styles is listed by neither table.)
+fn face_royals(by: Side, position: &Position) -> Vec<Square> {
+    Square::all()
+        .filter(|&from| {
+            let Some(piece) = position.piece_at(from) else {
+                return false;
+            };
+            let foreign =
+                piece.is_derived() && position.variant_of(by) != position.variant_of(by.flip());
+            piece.belongs_to(by)
+                && piece.is_royal()
+                && piece.kind_letter() == 'K'
+                && !piece.is_enhanced()
+                && position.variant_of(by) == Variant::Xiongqi
+                && !foreign
+        })
+        .collect()
+}
+
+/// Whether `target` is faced from `from`: on its file or its rank, every
+/// square strictly between the two empty.
+fn open_line(from: Square, target: Square, position: &Position) -> bool {
+    let (df, dr) = (
+        i16::from(target.file()) - i16::from(from.file()),
+        i16::from(target.rank()) - i16::from(from.rank()),
+    );
+    if from == target || (df != 0 && dr != 0) {
+        return false;
+    }
+    let (sf, sr) = (df.signum() as i8, dr.signum() as i8);
+    let mut sq = from;
+    loop {
+        sq = sq.offset(sf, sr).unwrap();
+        if sq == target {
+            return true;
+        }
+        if position.piece_at(sq).is_some() {
+            return false;
+        }
     }
 }
 
@@ -162,6 +211,16 @@ fn ggn_candidates(docs: &[(Variant, GgnDocument)], position: &Position) -> Vec<M
             }
             let promotes = is_foot_soldier(piece, variants) && to.rank() == last_rank(side);
             if promotes {
+                // The xiongqi promotion is an option: the move is also
+                // possible without an actor. The chess one is not — the
+                // kernel refuses the bare content, and says why.
+                if variant == Variant::Xiongqi {
+                    out.push(Move::Board {
+                        from,
+                        to,
+                        actor: None,
+                    });
+                }
                 for name in promotion_actors(variant) {
                     out.push(Move::Board {
                         from,
@@ -205,6 +264,8 @@ fn kernel_reason(reason: IllegalReason) -> bool {
 }
 
 static STATS: std::sync::Mutex<[u64; 8]> = std::sync::Mutex::new([0; 8]);
+/// Faced (square, side) pairs met: the face must have been exercised.
+static FACED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn check_position(docs: &[(Variant, GgnDocument)], position: &Position, feen: &str) {
     let side = position.active_side();
@@ -262,6 +323,7 @@ fn check_position(docs: &[(Variant, GgnDocument)], position: &Position, feen: &s
     // 2. Attack relation, both sides, every square.
     let piece_at = |sq: Square| position.piece_at(sq);
     for by in [Side::First, Side::Second] {
+        let facing = face_royals(by, position);
         for target in Square::all() {
             let engine_says = is_attacked(target, by, variants, piece_at);
             let ggn_says = ggn::attacked(|v| doc_for(docs, v), target, by, variants, piece_at);
@@ -272,6 +334,24 @@ fn check_position(docs: &[(Variant, GgnDocument)], position: &Position, feen: &s
                 engine_says, ggn_says,
                 "attack relation differs at {target} by {by:?} in {feen}"
             );
+            // 3. The face, and — where a rule reads it, on a royal's square —
+            // the threat it makes with the attack.
+            let engine_faced = is_faced(target, by, variants, piece_at);
+            assert_eq!(
+                engine_faced,
+                facing.iter().any(|&from| open_line(from, target, position)),
+                "face differs at {target} by {by:?} in {feen}"
+            );
+            if piece_at(target).is_some_and(Piece::is_royal) {
+                assert_eq!(
+                    is_threatened(target, by, variants, piece_at),
+                    engine_says || engine_faced,
+                    "threat differs at {target} by {by:?} in {feen}"
+                );
+            }
+            if engine_faced {
+                FACED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
         }
     }
     let _ = side;
@@ -314,7 +394,9 @@ fn ggn_matches_the_engine_on_random_play() {
         positions > 1_000,
         "too few positions exercised: {positions}"
     );
-    eprintln!("positions={positions} stats(cands,check,uchifuzume,drop,other,attacked,castlings,enpassants)={:?}", *STATS.lock().unwrap());
+    let faced = FACED.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(faced > 10_000, "too few faced squares exercised: {faced}");
+    eprintln!("positions={positions} faced={faced} stats(cands,check,uchifuzume,drop,other,attacked,castlings,enpassants)={:?}", *STATS.lock().unwrap());
 }
 
 #[test]
@@ -331,7 +413,8 @@ fn every_kind_of_every_variant_has_entries() {
                 "J:+B", "J:R", "J:+R", "J:F", "J:+F", "j:k^", "j:-k^", "j:+g", "j:f", "j:+f",
             ],
             Variant::Xiongqi => &[
-                "C:G^", "C:-G^", "C:E", "C:R", "C:B", "C:N", "C:S", "C:+S", "C:-S", "c:g^", "c:s",
+                "C:K^", "C:-K^", "C:E", "C:R", "C:B", "C:H", "C:C", "C:S", "c:k^", "c:-k^", "c:e",
+                "c:r", "c:b", "c:h", "c:c", "c:s",
             ],
         };
         for key in expected {
@@ -351,14 +434,24 @@ fn every_kind_of_every_variant_has_entries() {
         let held = !key.contains('+') && !key.contains('^');
         assert_eq!(sources.contains_key("*"), held, "{key}");
     }
+    // Xiongqi: the King plain and in check, and six pieces, for two sides —
+    // and nothing else: no General, no Knight, no state on any piece but the
+    // King's `-`.
+    let xiongqi = ggn::document(Variant::Xiongqi);
+    assert_eq!(xiongqi.len(), 2 * (2 + 6));
+    for gone in [
+        "C:G^", "C:N", "C:+R", "C:-R", "C:+S", "C:-S", "c:g^", "c:-s",
+    ] {
+        assert!(!xiongqi.contains_key(gone), "{gone}");
+    }
 }
 
 /// The letters of the three vocabularies that `variant`'s own does not have.
 fn alien_letters(variant: Variant) -> &'static [char] {
     match variant {
-        Variant::Chess => &['f', 'l', 'g', 'e', 's', 'i', 't'],
-        Variant::Ogi => &['q', 'p', 'e', 'i', 't'],
-        Variant::Xiongqi => &['q', 'p', 'f', 'l', 'k', 'i', 't'],
+        Variant::Chess => &['f', 'l', 'g', 'e', 's', 'h', 'c', 'i', 't'],
+        Variant::Ogi => &['q', 'p', 'e', 'h', 'c', 'i', 't'],
+        Variant::Xiongqi => &['q', 'p', 'f', 'l', 'g', 'n', 'i', 't'],
     }
 }
 
@@ -371,10 +464,10 @@ enum Disguise {
     /// not have, in the token's case.
     Alien,
     /// Give the token markers no rule produces on that piece: a state on a
-    /// piece that has none (in chess and xiongqi, anything but a royal, a Rook
-    /// or a foot-soldier; in ōgi, the state `-` on anything but the King),
-    /// the enhanced state on a royal, the terminal marker `^` on a non-royal,
-    /// or a royal stripped of it.
+    /// piece that has none (in chess, anything but a royal, a Rook or a Pawn;
+    /// in xiongqi, anything but a royal; in ōgi, the state `-` on anything
+    /// but the King), the enhanced state on a royal, the terminal marker `^`
+    /// on a non-royal, or a royal stripped of it.
     Remark,
 }
 
@@ -466,18 +559,19 @@ fn disguise_field(
             }
             Some(Disguise::Remark) => {
                 counts[2] += 1;
-                // The pieces whose state a rule sets. In chess and xiongqi:
-                // a Rook (castling right) and a foot-soldier (double step,
-                // en passant), both states. In ōgi: every piece but the King,
-                // the state `+` alone (its promotion). And the royal of every
-                // variant, diminished when in check.
+                // The pieces whose state a rule sets. In chess: a Rook
+                // (castling right) and a Pawn (double step, en passant), both
+                // states. In ōgi: every piece but the King, the state `+`
+                // alone (its promotion). In xiongqi: none. And the royal of
+                // every variant, diminished when in check.
                 let camp = if c.is_ascii_uppercase() {
                     variants.0
                 } else {
                     variants.1
                 };
                 let ogi = camp == Variant::Ogi;
-                let stateful = !hand && !ogi && matches!(c.to_ascii_uppercase(), 'R' | 'P' | 'S');
+                let stateful =
+                    !hand && camp == Variant::Chess && matches!(c.to_ascii_uppercase(), 'R' | 'P');
                 if royal {
                     if rng.next() % 2 == 0 {
                         royal = false;

@@ -17,6 +17,13 @@
 //! stands on it, including a piece of the attacker's own side. That is what
 //! makes [`attacks_from`] answer "does this piece **defend** that one".
 //!
+//! Beside the attack stands the **face** (*Kernel — Sanki* §I.3, A1′):
+//! [`is_faced`] — "does a royal of side `by` that has the face stand on the
+//! file or the rank of `target`, every square between them empty?". The face
+//! is no movement and no capture: it is the second way a square is
+//! **threatened**, and [`is_threatened`] — attacked or faced — is the relation
+//! check, royal safety and castling read. Nothing else reads the face.
+//!
 //! The module is **decoupled from `Position`**: it receives a `piece_at` closure
 //! and the pairing's variants, which makes it pure and directly testable.
 //! Callers (check detection, castling legality, *uchifuzume*) provide
@@ -32,13 +39,15 @@
 //!
 //! | Token | Piece (variant) | Attack |
 //! |-------|-----------------|--------|
-//! | `K` | King (chess/ōgi) | one step (8 directions) |
-//! | `G` | General (xiongqi) | orthogonal slide ("flying general") |
+//! | `K` | King (chess/ōgi/xiongqi) | one step (8 directions) |
 //! | `Q` | Queen (chess) | 8-direction slide |
 //! | `R` | Rook / Chariot | orthogonal slide |
-//! | `B` | Bishop / Bear | diagonal slide |
-//! | `N` | Knight (chess/xiongqi) | the eight L-leaps |
-//! | `E` | Empress (xiongqi) | Chariot + Knight |
+//! | `B` | Bishop (chess/ōgi) | diagonal slide |
+//! | `N` | Knight (chess) | the eight L-leaps |
+//! | `E` | Empress (xiongqi) | diagonal slide + the eight L-leaps |
+//! | `B` | Bear (xiongqi) | one diagonal step, or two over an empty eye |
+//! | `H` | Horse (xiongqi) | the eight L-leaps, each through an empty leg |
+//! | `C` | Cannon (xiongqi) | orthogonally, beyond exactly one screen |
 //! | `P`, `F`, `S` | Pawn, Fu, Soldier | variant-specific capture pattern |
 //! | `G`, `+F`, `+S`, `+N`, `+L` | Gold General and its like (ōgi) | one step, six directions (side-dependent) |
 //! | `S` | Silver General (ōgi) | one step, five directions (side-dependent) |
@@ -48,7 +57,7 @@
 //! | `+B` | Horse (ōgi) | diagonal slide + orthogonal step |
 //! | `+G` | Free Gold (ōgi) | slide, the Gold General's six directions |
 //!
-//! A token its variant's table does not list attacks nothing.
+//! A token its variant's table does not list attacks nothing, and has no face.
 
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
@@ -56,8 +65,8 @@ use crate::domain::square::Square;
 use crate::domain::variant::VariantAssignment;
 use crate::movement::kind::Kind;
 use crate::movement::{
-    foot_soldier, gold_directions, lance_direction, leaper, ogi_knight_offsets, silver_directions,
-    slider, stepper, Occupancy,
+    cannon, foot_soldier, gold_directions, lame, lance_direction, leaper, ogi_knight_offsets,
+    silver_directions, slider, stepper, Occupancy,
 };
 
 /// True if `target` is attacked by at least one piece of side `by` in the
@@ -110,6 +119,68 @@ pub fn attackers_of(
         .collect()
 }
 
+/// True if `target` is **faced** by side `by` (*Kernel — Sanki* §I.3, A1′): a
+/// royal of `by` whose variant gives it the face ([`Variant::face`] — the
+/// xiongqi King) stands on the file or on the rank of `target`, every square
+/// strictly between the two being empty.
+///
+/// The face is not an attack: it captures nothing, gives no destination, and
+/// has no entry in the movement tables. It counts where a rule says
+/// *threatened* ([`is_threatened`]) and nowhere else. As for the attack, the
+/// occupant of `target` is not tested.
+///
+/// [`Variant::face`]: crate::domain::variant::Variant::face
+#[must_use]
+pub fn is_faced(
+    target: Square,
+    by: Side,
+    variants: VariantAssignment,
+    piece_at: impl Fn(Square) -> Option<Piece>,
+) -> bool {
+    // No royal of either style has the face in most pairings: nothing to walk.
+    if variants.first.face().is_empty() && variants.second.face().is_empty() {
+        return false;
+    }
+    // The first piece met along each of the four lines from `target`.
+    slider::ORTHOGONAL.iter().any(|&(df, dr)| {
+        let mut sq = target;
+        while let Some(next) = sq.offset(df, dr) {
+            if let Some(piece) = piece_at(next) {
+                return piece.belongs_to(by) && has_face(piece, variants);
+            }
+            sq = next;
+        }
+        false
+    })
+}
+
+/// Whether `piece` is a royal that has the face: a token the variant of its
+/// style lists ([`Kind::of_piece`]) as a royal, of a letter that variant gives
+/// the face.
+fn has_face(piece: Piece, variants: VariantAssignment) -> bool {
+    piece.is_royal()
+        && variants
+            .variant_of_piece(piece)
+            .face()
+            .contains(&piece.kind_letter())
+        && Kind::of_piece(piece, variants).is_some_and(Kind::is_royal)
+}
+
+/// True if `target` is **threatened** by side `by` (*Kernel — Sanki* §I.3):
+/// [attacked](is_attacked) or [faced](is_faced). Every rule that mentions
+/// check or the safety of a royal is phrased in this relation — the check
+/// marker (A2), the squares a castling royal stands on (A5) and royal safety
+/// (A6).
+#[must_use]
+pub fn is_threatened(
+    target: Square,
+    by: Side,
+    variants: VariantAssignment,
+    piece_at: impl Fn(Square) -> Option<Piece>,
+) -> bool {
+    is_faced(target, by, variants, &piece_at) || is_attacked(target, by, variants, &piece_at)
+}
+
 /// True if the piece standing on `from` attacks `target`; false if `from` is
 /// empty.
 ///
@@ -149,24 +220,32 @@ fn piece_attacks(
     };
     let variant = variants.variant_of_piece(piece);
     match kind {
-        // King (chess/ōgi): one step in the eight adjacent directions.
+        // King (chess/ōgi/xiongqi): one step in the eight adjacent directions.
+        // The xiongqi King's face is not an attack ([`is_faced`]).
         Kind::King => stepper::attacks(from, &stepper::KING, target),
-        // General (xiongqi): captures Chariot-style — this is what realizes the
-        // "flying general" when the line between the two kings is clear.
-        Kind::General => slider::attacks(from, &slider::ORTHOGONAL, target, occupancy),
         // Queen (chess).
         Kind::Queen => slider::attacks(from, &slider::OCTILINEAR, target, occupancy),
         // Rook (chess/ōgi) / Chariot (xiongqi).
         Kind::Rook => slider::attacks(from, &slider::ORTHOGONAL, target, occupancy),
-        // Bishop (chess/ōgi) / Bear (xiongqi).
+        // Bishop (chess/ōgi).
         Kind::Bishop => slider::attacks(from, &slider::DIAGONAL, target, occupancy),
-        // Knight (chess/xiongqi), never blocked.
+        // Knight (chess), never blocked.
         Kind::Knight => leaper::attacks(from, &leaper::KNIGHT, target),
-        // Empress (xiongqi): Chariot + Knight.
+        // Empress (xiongqi): Bishop + chess Knight.
         Kind::Empress => {
-            slider::attacks(from, &slider::ORTHOGONAL, target, occupancy)
+            slider::attacks(from, &slider::DIAGONAL, target, occupancy)
                 || leaper::attacks(from, &leaper::KNIGHT, target)
         }
+        // Bear (xiongqi): one diagonal step, or two over an empty eye.
+        Kind::Bear => {
+            stepper::attacks(from, &slider::DIAGONAL, target)
+                || lame::attacks(from, &lame::BEAR_FAR, target, occupancy)
+        }
+        // Horse (xiongqi): blocked on its leg.
+        Kind::XiongqiHorse => lame::attacks(from, &lame::HORSE, target, occupancy),
+        // Cannon (xiongqi): beyond exactly one screen — its slide onto empty
+        // squares attacks nothing.
+        Kind::Cannon => cannon::attacks(from, target, occupancy),
         // Foot-soldier: capture pattern specific to the variant.
         Kind::FootSoldier => foot_soldier::attacks(variant, side, from, target),
         // Gold General (ōgi) and the pieces promoted to its movement.
@@ -201,7 +280,7 @@ mod tests {
         clippy::indexing_slicing
     )]
 
-    use super::{attackers_of, attacks_from, is_attacked};
+    use super::{attackers_of, attacks_from, is_attacked, is_faced, is_threatened};
     use crate::domain::piece::Piece;
     use crate::domain::side::Side;
     use crate::domain::square::Square;
@@ -363,20 +442,254 @@ mod tests {
         assert!(is_attacked(sq("d4"), Side::Second, ogi, &jade));
     }
 
+    // --- Xiongqi ------------------------------------------------------------
+
     #[test]
-    fn flying_general_attacks_in_line() {
-        // Xiongqi General: Chariot reach.
-        let b = board(&[("e1", "G^")]);
-        assert!(is_attacked(sq("e8"), Side::First, XIONGQI, &b));
-        assert!(!is_attacked(sq("f2"), Side::First, XIONGQI, &b));
+    fn xiongqi_king_attacks_one_step_and_nothing_at_range() {
+        // The King attacks its eight neighbours, as the chess King: the
+        // capture at Chariot range of the earlier General is gone, and the
+        // face is no attack.
+        let b = board(&[("e1", "K^")]);
+        assert!(is_attacked(sq("e2"), Side::First, XIONGQI, &b));
+        assert!(is_attacked(sq("d2"), Side::First, XIONGQI, &b));
+        assert!(!is_attacked(sq("e8"), Side::First, XIONGQI, &b));
+        assert!(!is_attacked(sq("e3"), Side::First, XIONGQI, &b));
+        assert!(attackers_of(sq("e8"), Side::First, XIONGQI, &b).is_empty());
     }
 
     #[test]
-    fn empress_combines_chariot_and_knight() {
+    fn empress_combines_bishop_and_chess_knight() {
         let b = board(&[("d4", "E")]);
-        assert!(is_attacked(sq("d8"), Side::First, XIONGQI, &b)); // chariot
+        assert!(is_attacked(sq("h8"), Side::First, XIONGQI, &b)); // bishop
         assert!(is_attacked(sq("e6"), Side::First, XIONGQI, &b)); // knight
-        assert!(!is_attacked(sq("f6"), Side::First, XIONGQI, &b)); // neither
+        assert!(!is_attacked(sq("d8"), Side::First, XIONGQI, &b)); // no chariot
+        assert!(!is_attacked(sq("d5"), Side::First, XIONGQI, &b));
+        // The leap is never blocked; the slide is.
+        let b = board(&[("d4", "E"), ("d5", "s"), ("e5", "s")]);
+        assert!(is_attacked(sq("e6"), Side::First, XIONGQI, &b));
+        assert!(is_attacked(sq("c6"), Side::First, XIONGQI, &b));
+        assert!(!is_attacked(sq("f6"), Side::First, XIONGQI, &b));
+    }
+
+    #[test]
+    fn bear_attacks_two_squares_at_most_over_an_empty_eye() {
+        let b = board(&[("d4", "B")]);
+        assert!(is_attacked(sq("e5"), Side::First, XIONGQI, &b));
+        assert!(is_attacked(sq("f6"), Side::First, XIONGQI, &b));
+        assert!(!is_attacked(sq("g7"), Side::First, XIONGQI, &b));
+        let b = board(&[("d4", "B"), ("e5", "s")]);
+        assert!(is_attacked(sq("e5"), Side::First, XIONGQI, &b));
+        assert!(!is_attacked(sq("f6"), Side::First, XIONGQI, &b));
+        // The same letter in a chess camp is a Bishop, and reaches g7.
+        let b = board(&[("d4", "B")]);
+        assert!(is_attacked(sq("g7"), Side::First, CHESS, &b));
+    }
+
+    #[test]
+    fn horse_attacks_through_an_empty_leg() {
+        let b = board(&[("e4", "H")]);
+        assert!(is_attacked(sq("f6"), Side::First, XIONGQI, &b));
+        assert!(is_attacked(sq("c3"), Side::First, XIONGQI, &b));
+        let b = board(&[("e4", "H"), ("e5", "S")]);
+        assert!(!is_attacked(sq("f6"), Side::First, XIONGQI, &b));
+        assert!(!is_attacked(sq("d6"), Side::First, XIONGQI, &b));
+        assert!(is_attacked(sq("g5"), Side::First, XIONGQI, &b));
+    }
+
+    #[test]
+    fn cannon_attacks_beyond_exactly_one_screen() {
+        // Alone on its line it attacks nothing: its slide is no attack.
+        let b = board(&[("b2", "C")]);
+        for target in Square::all() {
+            assert!(!is_attacked(target, Side::First, XIONGQI, &b), "{target}");
+        }
+        // One screen, of either side: every square beyond it, up to and
+        // including the next piece.
+        for screen in ["S", "s"] {
+            let squares = [("b2", "C"), ("b5", screen), ("b7", "h")];
+            let b = board(&squares);
+            assert!(!is_attacked(sq("b3"), Side::First, XIONGQI, &b));
+            assert!(!is_attacked(sq("b4"), Side::First, XIONGQI, &b));
+            assert!(is_attacked(sq("b6"), Side::First, XIONGQI, &b));
+            assert!(is_attacked(sq("b7"), Side::First, XIONGQI, &b));
+            assert!(
+                !is_attacked(sq("b8"), Side::First, XIONGQI, &b),
+                "two screens"
+            );
+            assert_eq!(
+                names(&attackers_of(sq("b7"), Side::First, XIONGQI, &b))
+                    .iter()
+                    .filter(|s| *s == "b2")
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn soldier_attacks_ahead_and_aside_past_the_river() {
+        let b = board(&[("e4", "S"), ("c5", "S"), ("g8", "S")]);
+        assert!(is_attacked(sq("e5"), Side::First, XIONGQI, &b));
+        assert!(!is_attacked(sq("d4"), Side::First, XIONGQI, &b));
+        assert!(is_attacked(sq("b5"), Side::First, XIONGQI, &b));
+        assert!(is_attacked(sq("d5"), Side::First, XIONGQI, &b));
+        assert!(is_attacked(sq("c6"), Side::First, XIONGQI, &b));
+        assert!(is_attacked(sq("f8"), Side::First, XIONGQI, &b));
+        assert!(is_attacked(sq("h8"), Side::First, XIONGQI, &b));
+        assert!(
+            !is_attacked(sq("d6"), Side::First, XIONGQI, &b),
+            "never diagonally"
+        );
+        assert!(
+            !is_attacked(sq("e3"), Side::First, XIONGQI, &b),
+            "never backward"
+        );
+    }
+
+    // --- The face (A1′) -----------------------------------------------------
+
+    /// The pairing in which the face is one-sided: xiongqi first, chess second.
+    const XIONGQI_CHESS: VariantAssignment =
+        VariantAssignment::new(Variant::Xiongqi, Variant::Chess);
+
+    #[test]
+    fn the_face_runs_along_the_open_file_and_rank_at_any_distance() {
+        let b = board(&[("d4", "K^")]);
+        for target in Square::all() {
+            let on_a_line = target != sq("d4")
+                && (target.file() == sq("d4").file() || target.rank() == sq("d4").rank());
+            assert_eq!(
+                is_faced(target, Side::First, XIONGQI_CHESS, &b),
+                on_a_line,
+                "{target}"
+            );
+            // Not on a diagonal, and never for the other side.
+            assert!(!is_faced(target, Side::Second, XIONGQI_CHESS, &b));
+        }
+    }
+
+    #[test]
+    fn a_piece_of_either_side_closes_the_face() {
+        for blocker in ["S", "p"] {
+            let squares = [("e1", "K^"), ("e4", blocker)];
+            let b = board(&squares);
+            assert!(is_faced(sq("e2"), Side::First, XIONGQI_CHESS, &b));
+            assert!(is_faced(sq("e3"), Side::First, XIONGQI_CHESS, &b));
+            // The square of the blocker itself is faced: its occupant is not
+            // tested, as for an attack.
+            assert!(is_faced(sq("e4"), Side::First, XIONGQI_CHESS, &b));
+            assert!(!is_faced(sq("e5"), Side::First, XIONGQI_CHESS, &b));
+            assert!(!is_faced(sq("e8"), Side::First, XIONGQI_CHESS, &b));
+        }
+    }
+
+    #[test]
+    fn the_face_is_a_threat_and_not_an_attack() {
+        let b = board(&[("e1", "K^"), ("e8", "k^")]);
+        assert!(is_faced(sq("e8"), Side::First, XIONGQI_CHESS, &b));
+        assert!(!is_attacked(sq("e8"), Side::First, XIONGQI_CHESS, &b));
+        assert!(is_threatened(sq("e8"), Side::First, XIONGQI_CHESS, &b));
+        assert!(attackers_of(sq("e8"), Side::First, XIONGQI_CHESS, &b).is_empty());
+        assert!(!attacks_from(sq("e1"), XIONGQI_CHESS, sq("e8"), &b));
+        // A square is threatened when it is attacked, too.
+        assert!(is_threatened(sq("d2"), Side::First, XIONGQI_CHESS, &b));
+        assert!(!is_threatened(sq("c3"), Side::First, XIONGQI_CHESS, &b));
+    }
+
+    #[test]
+    fn only_a_royal_whose_variant_lists_it_has_the_face() {
+        // One-sided against chess: the chess King faces nothing.
+        let b = board(&[("e1", "K^"), ("e8", "k^")]);
+        assert!(!is_faced(sq("e1"), Side::Second, XIONGQI_CHESS, &b));
+        assert!(!is_threatened(sq("e1"), Side::Second, XIONGQI_CHESS, &b));
+        // Nor does an ōgi King, in either seat.
+        let ogi_xiongqi = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+        assert!(!is_faced(sq("e8"), Side::First, ogi_xiongqi, &b));
+        assert!(is_faced(sq("e1"), Side::Second, ogi_xiongqi, &b));
+        // Mutual between two xiongqi Kings.
+        assert!(is_faced(sq("e8"), Side::First, XIONGQI, &b));
+        assert!(is_faced(sq("e1"), Side::Second, XIONGQI, &b));
+        // No face at all between chess and ōgi, in any pairing of the two.
+        for pairing in [
+            CHESS,
+            OGI,
+            VariantAssignment::new(Variant::Chess, Variant::Ogi),
+            VariantAssignment::new(Variant::Ogi, Variant::Chess),
+        ] {
+            for target in Square::all() {
+                for side in [Side::First, Side::Second] {
+                    assert!(!is_faced(target, side, pairing, &b), "{target}");
+                }
+            }
+        }
+        // No other xiongqi piece has it — a Chariot attacks along the file,
+        // which is another relation —, nor does a token the table does not
+        // list: a King without `^`, or under a state no rule gives it.
+        for token in ["R", "C", "E", "S", "K", "+K^"] {
+            let squares = [("e1", token)];
+            let b = board(&squares);
+            assert!(!is_faced(sq("e8"), Side::First, XIONGQI, &b), "{token}");
+        }
+        // The King in check keeps its face.
+        let b = board(&[("e1", "-K^")]);
+        assert!(is_faced(sq("e8"), Side::First, XIONGQI, &b));
+    }
+
+    #[test]
+    fn a_xiongqi_piece_attacks_exactly_where_it_captures() {
+        // Every xiongqi piece captures where it attacks — the Cannon over its
+        // screen, the Horse through its leg, the Bear through its eye, the
+        // Soldier aside past the river: on any board, what a piece attacks is
+        // what the generator lets it take.
+        use crate::movement::generate::piece_destinations;
+
+        let mut seed: u32 = 0x85EB_CA6B;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for token in ["K^", "E", "R", "B", "H", "C", "S"] {
+            for lower in [false, true] {
+                let token = if lower {
+                    token.to_lowercase()
+                } else {
+                    token.to_owned()
+                };
+                let side = if lower { Side::Second } else { Side::First };
+                for from in Square::all() {
+                    let mut cells: Vec<(Square, Piece)> = vec![(from, piece(&token))];
+                    for square in Square::all() {
+                        if square != from && next() % 4 == 0 {
+                            let blocker = if next() % 2 == 0 { "S" } else { "s" };
+                            cells.push((square, piece(blocker)));
+                        }
+                    }
+                    let b = |s: Square| cells.iter().find(|(c, _)| *c == s).map(|(_, p)| *p);
+                    for target in Square::all() {
+                        if target == from {
+                            continue;
+                        }
+                        let enemy = if lower { piece("R") } else { piece("r") };
+                        let with_target = |s: Square| if s == target { Some(enemy) } else { b(s) };
+                        let occupancy = |s: Square| with_target(s).map(Piece::side);
+                        let takes = piece_destinations(piece(&token), XIONGQI, from, occupancy)
+                            .contains(&target);
+                        assert_eq!(
+                            attacks_from(from, XIONGQI, target, with_target),
+                            takes,
+                            "{token} {from} -> {target}"
+                        );
+                        assert_eq!(
+                            attackers_of(target, side, XIONGQI, with_target).contains(&from),
+                            takes,
+                            "{token} {from} -> {target} (attackers_of)"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// Every piece ōgi fields, as a first-side token.
@@ -586,21 +899,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn attackers_of_reports_the_flying_general() {
-        // Two Generals down an open file attack each other, which is what makes
-        // the facing pair illegal rather than merely unusual.
-        let b = board(&[("e1", "G^"), ("e8", "g^")]);
-        assert_eq!(
-            names(&attackers_of(sq("e8"), Side::First, XIONGQI, &b)),
-            ["e1"]
-        );
-        assert_eq!(
-            names(&attackers_of(sq("e1"), Side::Second, XIONGQI, &b)),
-            ["e8"]
-        );
     }
 
     // --- attacks_from ------------------------------------------------------

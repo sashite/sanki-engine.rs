@@ -14,10 +14,14 @@
 //! Most pieces move as they attack; two notable deviations justify this module
 //! being distinct from `attack`:
 //!
-//! - the **General** (xiongqi) is *asymmetric*: it advances one orthogonal step
-//!   toward an **empty** square, but captures at **Chariot range**;
-//! - the **foot-soldier** advances and captures differently (and benefits from
-//!   the double step).
+//! - the **Cannon** (xiongqi) is *asymmetric*: it slides onto **empty**
+//!   squares as the Chariot, but captures the first piece beyond **exactly
+//!   one screen**;
+//! - the **foot-soldier** advances and captures differently (the chess Pawn,
+//!   which also has the double step).
+//!
+//! The **face** of the xiongqi King is no movement and is not here: it is a
+//! threat the attack module reads ([`crate::movement::attack::is_faced`]).
 
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
@@ -25,8 +29,8 @@ use crate::domain::square::Square;
 use crate::domain::variant::{Variant, VariantAssignment};
 use crate::movement::kind::Kind;
 use crate::movement::{
-    foot_soldier, gold_directions, lance_direction, leaper, ogi_knight_offsets, silver_directions,
-    slider, stepper, Occupancy,
+    cannon, foot_soldier, gold_directions, lame, lance_direction, leaper, ogi_knight_offsets,
+    silver_directions, slider, stepper, Occupancy,
 };
 
 /// Pseudo-legal destination squares of `piece`, placed on `from`, in a pairing.
@@ -64,8 +68,8 @@ pub fn piece_destinations(
 /// position, use [`piece_destinations`].
 ///
 /// A token the variant's table does not list has no destination. `enhanced`
-/// is the state `+`: a foot-soldier's eligibility for the double step in chess
-/// and xiongqi, the promotion in ōgi. `occupant_side(s)` returns the side of
+/// is the state `+`: a foot-soldier's eligibility for the double step in
+/// chess, the promotion in ōgi. `occupant_side(s)` returns the side of
 /// the piece occupying `s`, or `None` if the square is empty.
 #[must_use]
 pub fn pseudo_legal_destinations(
@@ -95,34 +99,42 @@ fn destinations_of(
 ) -> Vec<Square> {
     let occ = |s: Square| Occupancy::of(occupant_side(s), side);
     match kind {
-        // King (chess/ōgi): one step in the eight directions, captures included.
-        Kind::King => stepper::destinations(from, &stepper::KING, true, occ),
-        // General (xiongqi): orthogonal step toward empty + Chariot capture.
-        Kind::General => general(from, &occ),
+        // King (chess/ōgi/xiongqi): one step in the eight directions,
+        // captures included.
+        Kind::King => stepper::destinations(from, &stepper::KING, occ),
         // Queen (chess).
         Kind::Queen => slider::destinations(from, &slider::OCTILINEAR, occ),
         // Rook (chess/ōgi) / Chariot (xiongqi).
         Kind::Rook => slider::destinations(from, &slider::ORTHOGONAL, occ),
-        // Bishop (chess/ōgi) / Bear (xiongqi).
+        // Bishop (chess/ōgi).
         Kind::Bishop => slider::destinations(from, &slider::DIAGONAL, occ),
-        // Knight (chess/xiongqi).
+        // Knight (chess).
         Kind::Knight => leaper::destinations(from, &leaper::KNIGHT, occ),
-        // Empress (xiongqi): Chariot + Knight (disjoint patterns).
+        // Empress (xiongqi): Bishop + chess Knight (disjoint patterns).
         Kind::Empress => {
-            let mut out = slider::destinations(from, &slider::ORTHOGONAL, occ);
+            let mut out = slider::destinations(from, &slider::DIAGONAL, occ);
             out.extend(leaper::destinations(from, &leaper::KNIGHT, occ));
             out
         }
-        // Foot-soldiers: Pawn, Fu, Soldier. The double step is the variant's:
-        // the ōgi Fu has none.
-        Kind::FootSoldier => {
-            foot_soldier::destinations(variant, side, from, enhanced && variant.double_steps(), occ)
+        // Bear (xiongqi): one square diagonally, or two over an empty eye.
+        Kind::Bear => {
+            let mut out = stepper::destinations(from, &slider::DIAGONAL, occ);
+            out.extend(lame::destinations(from, &lame::BEAR_FAR, occ));
+            out
         }
+        // Horse (xiongqi): the knight's squares, each through an empty leg.
+        Kind::XiongqiHorse => lame::destinations(from, &lame::HORSE, occ),
+        // Cannon (xiongqi): the Chariot's slide onto empty squares, and the
+        // capture over exactly one screen.
+        Kind::Cannon => cannon::destinations(from, occ),
+        // Foot-soldiers: Pawn, Fu, Soldier. The double step is the chess
+        // Pawn's alone.
+        Kind::FootSoldier => foot_soldier::destinations(variant, side, from, enhanced, occ),
         // Gold General (ōgi) and the pieces promoted to its movement: one
         // step in its six directions, captures included.
-        Kind::Gold => stepper::destinations(from, &gold_directions(side), true, occ),
+        Kind::Gold => stepper::destinations(from, &gold_directions(side), occ),
         // Silver General (ōgi): one step in its five directions.
-        Kind::Silver => stepper::destinations(from, &silver_directions(side), true, occ),
+        Kind::Silver => stepper::destinations(from, &silver_directions(side), occ),
         // Lance (ōgi): slides straight forward.
         Kind::Lance => slider::destinations(from, &lance_direction(side), occ),
         // The ōgi Knight: its two forward leaps.
@@ -131,33 +143,18 @@ fn destinations_of(
         // patterns).
         Kind::Dragon => {
             let mut out = slider::destinations(from, &slider::ORTHOGONAL, occ);
-            out.extend(stepper::destinations(from, &slider::DIAGONAL, true, occ));
+            out.extend(stepper::destinations(from, &slider::DIAGONAL, occ));
             out
         }
         // Horse (ōgi): the Bishop's slide, and one step orthogonally.
         Kind::Horse => {
             let mut out = slider::destinations(from, &slider::DIAGONAL, occ);
-            out.extend(stepper::destinations(from, &slider::ORTHOGONAL, true, occ));
+            out.extend(stepper::destinations(from, &slider::ORTHOGONAL, occ));
             out
         }
         // Free Gold (ōgi): slides in the Gold General's six directions.
         Kind::FreeGold => slider::destinations(from, &gold_directions(side), occ),
     }
-}
-
-/// General's moves (xiongqi): move/capture asymmetry.
-///
-/// - Quiet move: an adjacent orthogonal **empty** square.
-/// - Capture: Chariot slide, keeping only the first enemy piece on each ray
-///   (which realizes the "flying general" on an open line).
-fn general(from: Square, occ: &impl Fn(Square) -> Occupancy) -> Vec<Square> {
-    let mut out = stepper::destinations(from, &slider::ORTHOGONAL, false, occ);
-    for square in slider::destinations(from, &slider::ORTHOGONAL, occ) {
-        if matches!(occ(square), Occupancy::Enemy) {
-            out.push(square);
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -270,43 +267,168 @@ mod tests {
         );
     }
 
-    #[test]
-    fn general_quiet_step_and_chariot_capture() {
-        // First's General on e4; distant enemy on e7, adjacent friendly on d4.
-        let b = board(&[("e7", Side::Second), ("d4", Side::First)]);
-        let d = got(gen(Variant::Xiongqi, Side::First, 'G', false, sq("e4"), &b));
-        // Quiet orthogonal step toward empty: e5, e3, f4 (d4 occupied by friendly).
-        assert!(d.contains(&sq("e5")) && d.contains(&sq("e3")) && d.contains(&sq("f4")));
-        assert!(!d.contains(&sq("d4")), "friendly square");
-        // But NO quiet slide beyond one step:
-        assert!(!d.contains(&sq("e6")), "no multi-square move");
-        // Chariot capture, at distance: e7.
-        assert!(d.contains(&sq("e7")), "long capture (flying general)");
+    // --- Xiongqi (`rules-of-xiongqi.md` § Pieces) ---------------------------
+
+    fn xiongqi(side: Side, letter: char, from: &str) -> Vec<Square> {
+        gen(Variant::Xiongqi, side, letter, false, sq(from), empty)
     }
 
     #[test]
-    fn general_adjacent_capture() {
-        // Orthogonally adjacent enemy: captured by the slide (distance 1).
-        let b = board(&[("e5", Side::Second)]);
-        let d = got(gen(Variant::Xiongqi, Side::First, 'G', false, sq("e4"), &b));
-        assert!(d.contains(&sq("e5")), "adjacent capture");
+    fn xiongqi_king_steps_as_the_chess_king() {
+        // One square in the eight directions, to move or to capture — no
+        // capture at range any more, and no castling reach.
+        let b = board(&[
+            ("e7", Side::Second),
+            ("d4", Side::First),
+            ("f5", Side::Second),
+        ]);
+        let d = got(gen(Variant::Xiongqi, Side::First, 'K', false, sq("e4"), &b));
+        assert_eq!(d, set(&["e5", "e3", "f4", "d5", "d3", "f5", "f3"]));
+        assert!(!d.contains(&sq("e7")), "the face captures nothing");
+        for from in ["e1", "a1", "d4", "h8"] {
+            assert_eq!(
+                got(xiongqi(Side::First, 'K', from)),
+                got(gen(
+                    Variant::Chess,
+                    Side::First,
+                    'K',
+                    false,
+                    sq(from),
+                    empty
+                )),
+                "{from}"
+            );
+        }
+        assert!(!xiongqi(Side::First, 'K', "e1").contains(&sq("g1")));
+        // The Flying General's letter is no xiongqi piece.
+        assert!(xiongqi(Side::First, 'G', "e4").is_empty());
     }
 
     #[test]
-    fn empress_chariot_plus_knight() {
-        let d = got(gen(
-            Variant::Xiongqi,
-            Side::First,
-            'E',
-            false,
-            sq("d4"),
-            empty,
-        ));
-        assert!(d.contains(&sq("d8")), "chariot");
-        assert!(d.contains(&sq("h4")), "chariot");
+    fn empress_bishop_plus_chess_knight() {
+        let d = got(xiongqi(Side::First, 'E', "d4"));
+        assert!(d.contains(&sq("h8")), "bishop");
+        assert!(d.contains(&sq("a1")), "bishop");
+        assert!(d.contains(&sq("g1")), "bishop");
         assert!(d.contains(&sq("e6")), "knight");
         assert!(d.contains(&sq("f5")), "knight");
-        assert!(!d.contains(&sq("f6")), "neither");
+        assert!(!d.contains(&sq("d8")), "no orthogonal move");
+        assert!(!d.contains(&sq("h4")), "no orthogonal move");
+        assert!(!d.contains(&sq("d5")), "not even one step");
+        assert_eq!(d.len(), 21, "13 diagonal squares and 8 leaps");
+        // The leap is the chess Knight's: nothing blocks it, where the same
+        // pieces around a Horse would. The slide is blocked as a Bishop's.
+        let b = board(&[
+            ("d5", Side::First),
+            ("e4", Side::Second),
+            ("d3", Side::First),
+            ("c4", Side::Second),
+            ("e5", Side::First),
+        ]);
+        let d = got(gen(Variant::Xiongqi, Side::First, 'E', false, sq("d4"), &b));
+        for leap in ["e6", "c6", "f5", "f3", "e2", "c2", "b3", "b5"] {
+            assert!(d.contains(&sq(leap)), "{leap}");
+        }
+        assert!(!d.contains(&sq("e5")) && !d.contains(&sq("f6")), "blocked");
+    }
+
+    #[test]
+    fn bear_one_square_or_two_over_an_empty_eye() {
+        assert_eq!(
+            got(xiongqi(Side::First, 'B', "d4")),
+            set(&["e5", "f6", "e3", "f2", "c5", "b6", "c3", "b2"])
+        );
+        // Never a third square.
+        assert!(!xiongqi(Side::First, 'B', "d4").contains(&sq("g7")));
+        // An enemy on the eye is taken and closes the far square; a friend
+        // there closes both. An enemy on the far square is taken.
+        let b = board(&[
+            ("e5", Side::Second),
+            ("c5", Side::First),
+            ("f2", Side::Second),
+            ("b2", Side::First),
+        ]);
+        let d = got(gen(Variant::Xiongqi, Side::First, 'B', false, sq("d4"), &b));
+        assert_eq!(d, set(&["e5", "e3", "f2", "c3"]));
+        // It moves the same for both sides.
+        assert_eq!(
+            got(xiongqi(Side::Second, 'B', "d4")),
+            got(xiongqi(Side::First, 'B', "d4"))
+        );
+    }
+
+    #[test]
+    fn horse_is_blocked_on_its_leg() {
+        assert_eq!(
+            got(xiongqi(Side::First, 'H', "e4")),
+            set(&["f6", "d6", "g5", "g3", "f2", "d2", "c3", "c5"])
+        );
+        // A piece of either side on e5 closes d6 and f6.
+        for blocker in [Side::First, Side::Second] {
+            let squares = [("e5", blocker)];
+            let b = board(&squares);
+            let d = got(gen(Variant::Xiongqi, Side::First, 'H', false, sq("e4"), &b));
+            assert_eq!(d, set(&["g5", "g3", "f2", "d2", "c3", "c5"]));
+        }
+        // From b1 the Horse reaches a3 and c3 through b2, and d2 through c1.
+        // At the start its own Cannon stands on b2 and its own Bear on c1: it
+        // has no move at all until one of them has left.
+        let b = board(&[("c1", Side::First)]);
+        let d = got(gen(Variant::Xiongqi, Side::First, 'H', false, sq("b1"), &b));
+        assert_eq!(d, set(&["a3", "c3"]));
+        let b = board(&[("b2", Side::First)]);
+        let d = got(gen(Variant::Xiongqi, Side::First, 'H', false, sq("b1"), &b));
+        assert_eq!(d, set(&["d2"]));
+        let b = board(&[("b2", Side::First), ("c1", Side::First)]);
+        assert!(gen(Variant::Xiongqi, Side::First, 'H', false, sq("b1"), &b).is_empty());
+    }
+
+    #[test]
+    fn cannon_slides_to_move_and_leaps_one_screen_to_capture() {
+        // First's Cannon on b2, as at the start against chess: its own Soldier
+        // is not before it, the Pawn of the file is the screen, the Knight
+        // behind it the prey.
+        let b = board(&[("b7", Side::Second), ("b8", Side::Second)]);
+        let d = got(gen(Variant::Xiongqi, Side::First, 'C', false, sq("b2"), &b));
+        assert!(d.contains(&sq("b6")), "slides up to the screen");
+        assert!(!d.contains(&sq("b7")), "does not take the first piece");
+        assert!(d.contains(&sq("b8")), "takes over the screen");
+        assert!(d.contains(&sq("a2")) && d.contains(&sq("h2")) && d.contains(&sq("b1")));
+        // The letter `C` is xiongqi's alone.
+        assert!(gen(Variant::Chess, Side::First, 'C', false, sq("b2"), empty).is_empty());
+        assert!(gen(Variant::Ogi, Side::First, 'C', false, sq("b2"), empty).is_empty());
+    }
+
+    #[test]
+    fn chariot_slides_as_the_rook() {
+        let b = board(&[("a4", Side::First), ("e1", Side::Second)]);
+        assert_eq!(
+            got(gen(Variant::Xiongqi, Side::First, 'R', false, sq("a1"), &b)),
+            got(gen(Variant::Chess, Side::First, 'R', false, sq("a1"), &b))
+        );
+        // It bears no state.
+        assert!(gen(Variant::Xiongqi, Side::First, 'R', true, sq("a1"), empty).is_empty());
+    }
+
+    #[test]
+    fn xiongqi_soldier_delegates_without_a_double_step() {
+        assert_eq!(got(xiongqi(Side::First, 'S', "e3")), set(&["e4"]));
+        assert_eq!(
+            got(xiongqi(Side::First, 'S', "e5")),
+            set(&["e6", "d5", "f5"])
+        );
+        assert_eq!(got(xiongqi(Side::First, 'S', "e8")), set(&["d8", "f8"]));
+        // No token `+S`.
+        assert!(gen(Variant::Xiongqi, Side::First, 'S', true, sq("e3"), empty).is_empty());
+    }
+
+    #[test]
+    fn letters_xiongqi_does_not_field_have_no_move() {
+        // The General `G` and the Knight `N` of the earlier revisions are
+        // gone; chess's Queen and Pawn were never xiongqi's.
+        for letter in ['G', 'N', 'Q', 'P', 'F', 'L'] {
+            assert!(xiongqi(Side::First, letter, "e4").is_empty(), "{letter}");
+        }
     }
 
     // --- Ōgi (`rules-of-ogi.md` § Pieces) -----------------------------------

@@ -63,12 +63,13 @@ pub struct TerminalConditions {
 ///
 /// We branch first on `has_legal_move`: a **delivered mate takes precedence over
 /// any background draw** — including `insufficient` arising on the very same
-/// ply. The simultaneity is real in exactly one configuration: the deliberate
-/// cross-variant King-vs-General `insufficient` exception, whose cornered
-/// General *is* matable in principle (interactions-*-xiongqi.md §End of Game).
-/// Per the deciders' ruling of 2026-07-19, a mate already on the board wins:
-/// the "declared drawn outright" reading of K-vs-G spares *ongoing* positions a
-/// forced shuffle, it does not annul a delivered mate. (In the no-legal-move
+/// ply (deciders' ruling of 2026-07-19: a mate already on the board wins, a
+/// background draw does not annul it). With `insufficient` the simultaneity
+/// was real under `sashite.sanki.kernel/1`, whose cornered xiongqi General
+/// was matable by a lone King; it no longer is — two lone Kings cannot mate,
+/// a xiongqi King among them, whose face gives a check the other King always
+/// steps out of (interactions-chess-xiongqi.md §End of Game) — and the order
+/// stands as the rule for the other draws. (In the no-legal-move
 /// branch, a stalemate coinciding with a dead position resolves to the
 /// `stalemate` token — both are `50/50`, only the label differs.)
 #[must_use]

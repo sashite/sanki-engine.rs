@@ -7,9 +7,11 @@
 //! this view.
 
 pub mod attack;
+pub mod cannon;
 pub mod foot_soldier;
 pub mod generate;
 pub mod kind;
+pub mod lame;
 pub mod leaper;
 pub mod slider;
 pub mod stepper;

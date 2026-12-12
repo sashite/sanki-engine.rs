@@ -14,7 +14,8 @@
 //!   fu, lance, knight, silver, gold, bishop, rook; and promoted forms
 //!   (`frontend-logic.md` § Promotion): tokin, promotedlance, promotedknight,
 //!   promotedsilver, freegold, horse, dragon;
-//! - **xiongqi** — promotion targets: chariot, knight, bear, empress.
+//! - **xiongqi** — promotion targets: chariot, horse, bear, empress (the
+//!   Soldier never becomes a Cannon).
 //!
 //! The tables return the **base letter** (uppercase); case, which encodes the
 //! side, is applied by the caller (`legality`/`apply`) according to the player
@@ -92,7 +93,7 @@ impl ActorName {
             },
             Variant::Xiongqi => match letter {
                 'R' => "chariot",
-                'N' => "knight",
+                'H' => "horse",
                 'B' => "bear",
                 'E' => "empress",
                 _ => return None,
@@ -128,7 +129,7 @@ impl ActorName {
             },
             Variant::Xiongqi => match self.0.as_str() {
                 "chariot" => Some('R'),
-                "knight" => Some('N'),
+                "horse" => Some('H'),
                 "bear" => Some('B'),
                 "empress" => Some('E'),
                 _ => None,
@@ -308,15 +309,37 @@ mod tests {
 
     #[test]
     fn table_xiongqi() {
-        assert_eq!(name("chariot").letter_for(Variant::Xiongqi), Some('R'));
-        assert_eq!(name("knight").letter_for(Variant::Xiongqi), Some('N'));
-        assert_eq!(name("bear").letter_for(Variant::Xiongqi), Some('B'));
-        assert_eq!(name("empress").letter_for(Variant::Xiongqi), Some('E'));
-        // Outside the xiongqi vocabulary.
-        assert_eq!(name("queen").letter_for(Variant::Xiongqi), None);
-        assert_eq!(name("soldier").letter_for(Variant::Xiongqi), None);
-        assert_eq!(name("general").letter_for(Variant::Xiongqi), None);
-        assert_eq!(name("rook").letter_for(Variant::Xiongqi), None); // xiongqi calls it "chariot"
+        for (piece, letter) in [
+            ("chariot", 'R'),
+            ("horse", 'H'),
+            ("bear", 'B'),
+            ("empress", 'E'),
+        ] {
+            assert_eq!(name(piece).letter_for(Variant::Xiongqi), Some(letter));
+            assert_eq!(
+                ActorName::for_letter(Variant::Xiongqi, letter),
+                Some(name(piece))
+            );
+        }
+        // Outside the xiongqi actor vocabulary: the Soldier never becomes a
+        // Cannon, a King or a Soldier, and the Knight is chess's.
+        for outside in ["cannon", "king", "soldier", "general", "knight", "queen"] {
+            assert_eq!(
+                name(outside).letter_for(Variant::Xiongqi),
+                None,
+                "{outside}"
+            );
+        }
+        for letter in ['C', 'K', 'S', 'N', 'G'] {
+            assert_eq!(ActorName::for_letter(Variant::Xiongqi, letter), None);
+        }
+        // Xiongqi calls its Rook a "chariot".
+        assert_eq!(name("rook").letter_for(Variant::Xiongqi), None);
+        // `horse` names two things by variant: the xiongqi Horse `H`, a
+        // promotion target, and the promoted form of the ōgi Bishop.
+        assert_eq!(name("horse").letter_for(Variant::Ogi), None);
+        assert_eq!(name("horse").promoted_letter_for(Variant::Ogi), Some('B'));
+        assert_eq!(name("horse").promoted_letter_for(Variant::Xiongqi), None);
     }
 
     #[test]

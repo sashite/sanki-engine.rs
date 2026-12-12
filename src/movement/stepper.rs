@@ -1,13 +1,15 @@
 //! Step: pure geometry of pieces that move **one** square along given
 //! directions (no sliding, hence no intermediate blocking).
 //!
-//! - the **King** (`K^`): one step in the eight directions, move or capture
-//!   ([`destinations`] with `captures = true`, offsets [`KING`]);
-//! - the **General**'s *non-capturing* step (`G^`): one step toward an **empty**
-//!   square in the four orthogonals ([`destinations`] with `captures = false`).
-//!   Its **capture** is Chariot-like and belongs to the slider; likewise its
-//!   **attack** (the "flying general" file) is orthogonal-sliding — so it is not
-//!   [`attacks`] here, which only describes the reach of a step.
+//! - the **King** (`K^`) of the three variants: one step in the eight
+//!   directions, move or capture ([`destinations`], offsets [`KING`]). The
+//!   xiongqi King's *face* is no step and is not here
+//!   ([`crate::movement::attack::is_faced`]);
+//! - the ōgi generals, the diagonal step of the Dragon and the orthogonal step
+//!   of the ōgi Horse, the near square of the xiongqi Bear: one step along
+//!   their own directions.
+//!
+//! Every stepper captures where it moves.
 
 use crate::domain::square::Square;
 use crate::movement::Occupancy;
@@ -27,26 +29,19 @@ pub const KING: [(i8, i8); 8] = [
 ];
 
 /// Squares reachable as a move by a step from `from`, along `directions`: each
-/// adjacent on-board square that is **empty**, plus — if `captures` — enemy
-/// squares (capture). Friendly squares are excluded.
+/// adjacent on-board square that is **empty** or holds an **enemy** (capture).
+/// Friendly squares are excluded.
 #[must_use]
 pub fn destinations(
     from: Square,
     directions: &[(i8, i8)],
-    captures: bool,
     occupancy: impl Fn(Square) -> Occupancy,
 ) -> Vec<Square> {
     let mut out = Vec::new();
     for &(df, dr) in directions {
         if let Some(target) = from.offset(df, dr) {
-            match occupancy(target) {
-                Occupancy::Empty => out.push(target),
-                Occupancy::Enemy => {
-                    if captures {
-                        out.push(target);
-                    }
-                }
-                Occupancy::Friendly => {}
+            if !matches!(occupancy(target), Occupancy::Friendly) {
+                out.push(target);
             }
         }
     }
@@ -54,8 +49,7 @@ pub fn destinations(
 }
 
 /// True if a step from `from`, along `directions`, **attacks** `target` (one of
-/// its adjacent squares). Suits the King; the General's attack reach, being
-/// Chariot-like, belongs to the slider instead.
+/// its adjacent squares).
 #[inline]
 #[must_use]
 pub fn attacks(from: Square, directions: &[(i8, i8)], target: Square) -> bool {
@@ -77,7 +71,7 @@ mod tests {
     use crate::domain::square::Square;
     use crate::movement::Occupancy;
 
-    /// The four orthogonals — the General's step (passed by the caller).
+    /// The four orthogonals — a caller's own directions.
     const ORTHOGONAL: [(i8, i8); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
     fn sq(s: &str) -> Square {
@@ -99,7 +93,7 @@ mod tests {
 
     #[test]
     fn king_in_center() {
-        let d = destinations(sq("d4"), &KING, true, empty);
+        let d = destinations(sq("d4"), &KING, empty);
         assert_eq!(d.len(), 8);
         for target in ["c3", "c4", "c5", "d3", "d5", "e3", "e4", "e5"] {
             assert!(d.contains(&sq(target)), "{target}");
@@ -108,7 +102,7 @@ mod tests {
 
     #[test]
     fn king_in_corner() {
-        let d = destinations(sq("a1"), &KING, true, empty);
+        let d = destinations(sq("a1"), &KING, empty);
         assert_eq!(d.len(), 3);
         assert!(d.contains(&sq("a2")));
         assert!(d.contains(&sq("b1")));
@@ -118,22 +112,23 @@ mod tests {
     #[test]
     fn king_captures_enemy_not_friendly() {
         let board = occ(&[("e5", Occupancy::Enemy), ("d5", Occupancy::Friendly)]);
-        let d = destinations(sq("d4"), &KING, true, board);
+        let d = destinations(sq("d4"), &KING, board);
         assert!(d.contains(&sq("e5")), "capture");
         assert!(!d.contains(&sq("d5")), "friendly");
     }
 
     #[test]
-    fn general_non_capturing_step() {
+    fn a_step_follows_the_directions_it_is_given() {
         // Empty behind, enemy ahead (d5), friendly to the left (c4).
         let board = occ(&[("d5", Occupancy::Enemy), ("c4", Occupancy::Friendly)]);
-        let d = destinations(sq("d4"), &ORTHOGONAL, false, board);
-        // Only the empty orthogonal squares: d3 and e4.
+        let d = destinations(sq("d4"), &ORTHOGONAL, board);
+        // The orthogonal squares, the enemy's included, the friend's not —
+        // and no diagonal one.
         assert!(d.contains(&sq("d3")));
         assert!(d.contains(&sq("e4")));
-        assert!(!d.contains(&sq("d5")), "the step does not capture");
+        assert!(d.contains(&sq("d5")), "the step captures");
         assert!(!d.contains(&sq("c4")), "friendly");
-        assert_eq!(d.len(), 2);
+        assert_eq!(d.len(), 3);
     }
 
     #[test]

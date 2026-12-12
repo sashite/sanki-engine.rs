@@ -1,14 +1,15 @@
-//! Check marker (`-K^` / `-G^`) recomposition.
+//! Check marker (`-K^`) recomposition.
 //!
-//! A royal in check carries the diminished prefix (`-K^`/`-k^` for the King in
-//! chess and ōgi, `-G^`/`-g^` for the General in xiongqi). The marker is purely
+//! A royal in check carries the diminished prefix (`-K^`/`-k^`: the royal of
+//! each of the three variants is a King). The marker is purely
 //! transient: per the variant rules it is *cleared and re-evaluated after each
 //! move*. This recomposition therefore re-derives it from scratch on the
 //! resulting position — it is a **pure function of the board**, needing neither
 //! the move that produced the position nor any look-ahead.
 //!
 //! For each side, the royal's token is set to its diminished form when its
-//! square is attacked by the opponent, and to its normal form otherwise. Under
+//! square is **threatened** by the opponent — attacked, or faced by a xiongqi
+//! King (*Kernel — Sanki* §I.7, A2) — and to its normal form otherwise. Under
 //! legal play only the side to move can be in check, but evaluating both royals
 //! costs nothing and keeps the function a faithful "marker iff in check" rule,
 //! robust to any stale marker left on the input.
@@ -131,17 +132,48 @@ mod tests {
     }
 
     #[test]
-    fn marks_the_xiongqi_general() {
-        // White General e1 in check from a black Chariot e8 on the open e-file
-        // (Chariot range); xiongqi styles (`C`), White to move.
-        let p = pos("g^3r3/8/8/8/8/8/8/4G^3 / C/c");
+    fn marks_the_xiongqi_king() {
+        // Red King e1 in check from a black Chariot e8 on the open e-file;
+        // xiongqi styles (`C`), Red to move.
+        let p = pos("k^3r3/8/8/8/8/8/8/4K^3 / C/c");
         let after = recompose(&p).expect("recomposition");
         assert_eq!(
             token_at(&after, "e1"),
-            Some("-G^".to_owned()),
-            "white general in check"
+            Some("-K^".to_owned()),
+            "red king in check"
         );
-        // The black General is not threatened.
-        assert_eq!(token_at(&after, "a8"), Some("g^".to_owned()));
+        // The black King is not threatened.
+        assert_eq!(token_at(&after, "a8"), Some("k^".to_owned()));
+    }
+
+    #[test]
+    fn marks_the_king_a_xiongqi_king_faces() {
+        // The face is a check: the chess King on the open e-file of the
+        // xiongqi King bears the marker; the xiongqi King, which the chess
+        // King does not face, bears none.
+        let p = pos("4k^3/8/8/8/8/8/8/4K^3 / w/C");
+        let after = recompose(&p).expect("recomposition");
+        assert_eq!(after.to_feen(), "4-k^3/8/8/8/8/8/8/4K^3 / w/C");
+        // Along a rank, at any distance; and against an ōgi King.
+        let p = pos("8/8/8/k^6K^/8/8/8/8 / j/C");
+        let after = recompose(&p).expect("recomposition");
+        assert_eq!(after.to_feen(), "8/8/8/-k^6K^/8/8/8/8 / j/C");
+        // One piece between them, of either side: no check, and a stale
+        // marker is cleared.
+        for blocker in ["S", "p"] {
+            let p = pos(&format!("4-k^3/8/8/4{blocker}3/8/8/8/4K^3 / w/C"));
+            let after = recompose(&p).expect("recomposition");
+            assert_eq!(token_at(&after, "e8"), Some("k^".to_owned()), "{blocker}");
+        }
+    }
+
+    #[test]
+    fn two_xiongqi_kings_on_an_open_line_are_both_marked() {
+        // Unreachable — no ply may open such a line — but the recomposition
+        // is a pure function of the board: the face is mutual, and so is the
+        // marker.
+        let p = pos("4k^3/8/8/8/8/8/8/4K^3 / C/c");
+        let after = recompose(&p).expect("recomposition");
+        assert_eq!(after.to_feen(), "4-k^3/8/8/8/8/8/8/4-K^3 / C/c");
     }
 }

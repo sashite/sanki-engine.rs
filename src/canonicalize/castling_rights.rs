@@ -1,14 +1,15 @@
-//! Castling-rights marker (`+R` / `-R` / `R`) recomposition, for the variants
-//! that castle — chess Rooks, xiongqi Chariots. Ōgi does not castle: its Rook
-//! bears no such marker, and its `+R` is the Dragon.
+//! Castling-rights marker (`+R` / `-R` / `R`) recomposition, for the variant
+//! that castles — the chess Rooks. Ōgi and xiongqi do not castle: an ōgi Rook
+//! bears no such marker (its `+R` is the Dragon), and a xiongqi Chariot bears
+//! no marker at all.
 //!
 //! A rook-class piece encodes its castling state in its prefix:
 //! - `R` — the right is **lost** (the Rook, or its royal, has moved) or was
-//!   **never held** (a Rook born by Pawn promotion, a Chariot born by Soldier
-//!   promotion); permanent;
+//!   **never held** (a Rook born by Pawn promotion); permanent;
 //! - `+R` — the right is **retained and the castling is immediately performable**
 //!   right now (FIDE conditions 3–6: squares between empty, royal not in check,
-//!   royal neither passes through nor lands on an attacked square);
+//!   royal neither passes through nor lands on a threatened square — attacked,
+//!   or faced by a xiongqi King: *Kernel — Sanki* §I.7, A5);
 //! - `-R` — the right is **retained but transiently blocked** (some condition
 //!   currently prevents castling).
 //!
@@ -18,12 +19,11 @@
 //! sub-state each ply — except it **strips the right to `R`** when this ply moved
 //! the royal (both Rooks of that side) or moved a piece onto a Rook origin
 //! (that square's marker). It never resurrects a lost right: a plain `R` is left
-//! untouched — in particular a promotion-born Rook or Chariot arrives unmarked
-//! and stays unmarked.
+//! untouched — in particular a promotion-born Rook arrives unmarked and stays
+//! unmarked.
 //!
-//! Only the rook-class pieces of those variants ever bear `+R`/`-R` as a
-//! castling marker (neither chess nor xiongqi prefixes a promotion; ōgi does,
-//! and is not read here). The recomputation
+//! Only the chess Rook ever bears `+R`/`-R` as a castling marker (chess does
+//! not prefix a promotion; ōgi does, and is not read here). The recomputation
 //! reuses [`crate::legality::castling::resolve_castling`], which gates on the
 //! `+R` marker, so performability is probed against a tentative board where the
 //! Rook is provisionally `+R`.
@@ -79,8 +79,8 @@ pub fn recompose(position: &Position, effect: &Effect) -> Result<Position, Canon
             continue;
         }
         // Castling markers live only on the rook-class pieces of a variant
-        // that castles (the chess Rook, the xiongqi Chariot). An ōgi Rook
-        // bears none: its `+R` is the Dragon, which is no Rook.
+        // that castles (the chess Rook). An ōgi Rook bears none: its `+R` is
+        // the Dragon, which is no Rook; a xiongqi Chariot bears none at all.
         if Kind::of_piece(rook, variants) != Some(Kind::Rook)
             || !variants.variant_of_piece(rook).castles()
         {
@@ -125,7 +125,7 @@ pub fn recompose(position: &Position, effect: &Effect) -> Result<Position, Canon
     Position::new(qi).map_err(CanonicalizeError::Position)
 }
 
-/// The side whose royal (King or General) moved on the ply described by
+/// The side whose royal moved on the ply described by
 /// `effect`, if any. A royal move forfeits castling for **both** of that side's
 /// Rooks.
 fn king_moved_side(effect: &Effect) -> Option<Side> {
@@ -178,7 +178,7 @@ fn castling_performable(position: &Position, side: Side, rook_square: Square) ->
     resolve_castling(side, position.variants(), king_from, king_to, tentative).is_some()
 }
 
-/// Whether `side`'s royal (King or General) stands on its castling home square
+/// Whether `side`'s royal stands on its castling home square
 /// (`e1`/`e8`). A castling right cannot survive the royal having left home, even
 /// when the departure ply was never canonicalized (crafted input).
 fn king_on_home(position: &Position, side: Side) -> bool {

@@ -18,10 +18,11 @@ depends on this one.
 The crate is layered, each layer building only on those below it:
 
 - **L0 — geometry** (`movement`, `position`): the board, the pieces, and the
-  **attack relation** every rule above is phrased in. Public and useful on its
-  own — check detection, castling legality and uchifuzume are all written
-  against `movement::attack`, and so is anything else that needs to know what a
-  piece bears on.
+  **attack relation** every rule above is phrased in — with, beside it, the
+  **face** of the xiongqi King, the two making the *threat* a royal is checked
+  by. Public and useful on its own — check detection, castling legality and
+  uchifuzume are all written against `movement::attack`, and so is anything
+  else that needs to know what a piece bears on.
 - **L1 — kernel** (`kernel`): a pure per-ply transition
   (`legality → apply → canonicalize → tick → terminal`). No I/O, no Nostr.
 - The `engine` module is the ergonomic **façade** over the kernel.
@@ -135,6 +136,28 @@ answers "does this piece **defend** that one". The `variants` parameter is the
 pairing's assignment, `position.variants()`: each piece attacks by the variant
 of its **style**, because its letter alone does not settle its geometry — a
 chess Pawn bears on its forward diagonals, an ōgi Fu straight ahead.
+
+One check is not an attack: the **face** of the xiongqi King. Along an open
+file or rank, at any distance, that King gives check to the other royal — and
+captures nothing there. `is_faced` reads it, and `is_threatened` — attacked
+*or* faced — is the relation check detection and castling legality read:
+
+```rust
+use sashite_sanki_engine::domain::side::Side;
+use sashite_sanki_engine::domain::square::Square;
+use sashite_sanki_engine::movement::attack;
+use sashite_sanki_engine::position::Position;
+
+// Xiongqi (first) against chess: the two Kings on the open e-file.
+let faced = Position::parse("4-k^3/8/8/8/8/S7/8/4K^3 / w/C").expect("valid FEEN");
+let variants = faced.variants();
+let king = Square::parse("e8").expect("valid square");
+
+// No piece attacks the chess King — and it is in check all the same.
+assert!(!attack::is_attacked(king, Side::First, variants, |s| faced.piece_at(s)));
+assert!(attack::is_faced(king, Side::First, variants, |s| faced.piece_at(s)));
+assert!(attack::is_threatened(king, Side::First, variants, |s| faced.piece_at(s)));
+```
 
 ## Input formats
 

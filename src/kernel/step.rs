@@ -43,7 +43,7 @@ use crate::legality::resolve::resolve;
 use crate::position::Position;
 use crate::terminal::dead_position::is_dead_position;
 use crate::terminal::legal_set::{has_full_legal_move, has_pseudo_legal_move};
-use crate::terminal::move_limit::clock_resets;
+use crate::terminal::move_limit::{clock_resets, BoardMove};
 use crate::terminal::uchifuzume::is_uchifuzume_drop;
 use crate::terminal::{classify, TerminalConditions};
 
@@ -168,16 +168,27 @@ fn terminated(position: String, clocks: Clocks, verdict: Verdict) -> StepResult 
 
 /// Whether the ply resets the 50-move half-move clock, per
 /// [`crate::terminal::move_limit::clock_resets`] — the single source of the
-/// rule: a capture, or a board move of an unpromoted pawn-class piece (read on
+/// rule: a capture, or a board move of an unpromoted foot-soldier (read on
 /// the source position, so a promotion — whose `placed` is the promoted piece —
-/// still counts). Neither a drop nor castling resets the clock (the king is
-/// not a pawn-class piece, and a drop is not a board move).
+/// still counts), other than a step along its rank that does not promote it
+/// (the xiongqi Soldier's sideways step). Neither a drop nor castling resets
+/// the clock (the king is no foot-soldier, and a drop is not a board move).
 #[inline]
 fn resets_move_limit(position: &Position, effect: &Effect) -> bool {
     match effect {
-        Effect::Board { from, captured, .. } => clock_resets(
+        Effect::Board {
+            from,
+            to,
+            placed,
+            captured,
+        } => clock_resets(
             position.variants(),
-            position.piece_at(*from),
+            position.piece_at(*from).map(|mover| BoardMove {
+                mover,
+                from: *from,
+                to: *to,
+                promoted: *placed != mover,
+            }),
             captured.is_some(),
         ),
         Effect::Castle(_) | Effect::Drop { .. } => false,

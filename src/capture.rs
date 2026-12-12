@@ -12,7 +12,8 @@
 //! the "Captures and Pieces in Hand" sections of the per-variant rules):
 //!
 //! 1. **Base form**: strip the state marker (`+`/`-`), case preserved. On a
-//!    chess or xiongqi piece the marker is a transient right; on an ōgi piece
+//!    chess piece the marker is a transient right (a xiongqi piece bears
+//!    none, its royal apart, which is never captured); on an ōgi piece
 //!    `+` is the **promotion**, so that stripping it **demotes** the piece —
 //!    `+F` the Tokin to a Fu, `+R` the Dragon to a Rook, `+G` the Free Gold to
 //!    a Gold General (*Kernel — Sanki* §I.6, A2′). A promoted piece never
@@ -170,10 +171,8 @@ mod tests {
         check("N", va, "N");
         // Ōgi takes a xiongqi piece -> ōgi Fu (droppable).
         check("s", va, "F");
-        check("+s", va, "F");
-        check("-s", va, "F");
         check("r", va, "F");
-        check("n", va, "F");
+        check("h", va, "F");
         check("b", va, "F");
         check("e", va, "F");
     }
@@ -186,8 +185,8 @@ mod tests {
         check("+b", va, "b");
         check("l", va, "l");
         check("E", va, "f"); // ōgi takes xiongqi piece -> lowercase ōgi Fu (droppable)
-        check("+S", va, "f");
-        check("-R", va, "f");
+        check("S", va, "f");
+        check("R", va, "f");
     }
 
     // --- Chess vs Xiongqi (interactions-chess-xiongqi.md) ---
@@ -196,19 +195,22 @@ mod tests {
     #[test]
     fn chess_xiongqi() {
         let va = VariantAssignment::new(Chess, Xiongqi);
-        // Chess takes a xiongqi piece -> identity, case kept, inert.
-        check("+s", va, "s");
-        check("-s", va, "s");
-        check("e", va, "e");
-        check("r", va, "r");
-        check("n", va, "n");
-        check("b", va, "b");
-        // Xiongqi takes a chess piece -> identity, case kept, inert.
+        // Chess takes a xiongqi piece -> identity, case kept, inert
+        // (`interactions-chess-xiongqi.md`, case 1: nothing to strip).
+        for token in ["s", "r", "h", "b", "e", "c"] {
+            check(token, va, token);
+        }
+        // Xiongqi takes a chess piece -> identity, case kept, inert (case 2:
+        // the transient markers stripped).
         check("+P", va, "P");
         check("-P", va, "P");
         check("Q", va, "Q");
         check("+R", va, "R");
+        check("-R", va, "R");
+        check("R", va, "R");
+        check("B", va, "B");
         check("N", va, "N");
+        check("P", va, "P");
     }
 
     // Mirror context: first = xiongqi, second = chess (assignment reversed
@@ -216,10 +218,12 @@ mod tests {
     #[test]
     fn chess_xiongqi_reversed() {
         let va = VariantAssignment::new(Xiongqi, Chess);
-        check("+S", va, "S"); // chess takes a xiongqi piece -> identity, inert
-        check("-S", va, "S");
-        check("E", va, "E");
+        // Chess takes a xiongqi piece -> identity, inert.
+        for token in ["S", "R", "H", "B", "E", "C"] {
+            check(token, va, token);
+        }
         check("+p", va, "p"); // xiongqi takes a chess piece -> identity, inert
+        check("-p", va, "p");
         check("q", va, "q");
         check("-r", va, "r");
     }
@@ -270,13 +274,13 @@ mod tests {
     #[test]
     fn pure_xiongqi() {
         let va = VariantAssignment::new(Xiongqi, Xiongqi);
-        // No demotion: the Empress stays an Empress, etc.
-        check("+s", va, "s");
-        check("-s", va, "s");
-        check("e", va, "e");
-        check("r", va, "r");
-        check("n", va, "n");
-        check("b", va, "b");
-        check("+E", va, "E"); // (E has no state in practice; we check the normalization)
+        // Identity kept, type and case: the hand is inert between two
+        // xiongqi players, and a promoted Soldier is a full Chariot, Horse,
+        // Bear or Empress with its own letter — nothing is demoted.
+        for token in ["s", "r", "h", "b", "e", "c"] {
+            check(token, va, token);
+            let upper = token.to_uppercase();
+            check(&upper, va, &upper);
+        }
     }
 }

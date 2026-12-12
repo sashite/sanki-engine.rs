@@ -247,7 +247,8 @@ fn read_board(variant: Variant, pmn: &str) -> Result<Move, PmnError> {
                     sashite_epin::State::Enhanced => ActorName::for_promoted(variant, letter),
                     _ => None,
                 },
-                // Chess, xiongqi: the target, another letter.
+                // Chess, xiongqi: the target, another letter. (A xiongqi
+                // Soldier that declines writes no suffix, and has no actor.)
                 Variant::Chess | Variant::Xiongqi => ActorName::for_letter(variant, letter),
             };
             Some(name.ok_or(PmnError::UnknownPiece)?)

@@ -24,20 +24,18 @@
 //!   is reachable from the standard initial position. No detection is
 //!   performed — this is deliberate; should non-standard start positions ever
 //!   become possible (handicaps, composed positions), revisit this choice.
-//! - **Pure xiongqi** — General versus General, the *only* material-only dead
-//!   configuration (the General captures at Chariot range, so almost any extra
-//!   material suffices to build a cooperative mate). The inert hand is
+//! - **Pure xiongqi** — King versus King, the *only* material-only dead
+//!   configuration (`rules-of-xiongqi.md` § End of Game: the face lets almost
+//!   any extra material build a cooperative mate). The inert hand is
 //!   ignored.
 //! - **Mixed pairings** (cross-variant sessions) are governed by the
 //!   interactions-*.md documents, unchanged: an immediate draw once only the
 //!   two royals remain on the board and no hand holds a **droppable** piece
 //!   (droppable iff it bears its holder's case — an inert piece from a
-//!   chess/xiongqi capture does not prevent the draw). This deliberately
-//!   covers the mixed King-versus-General pair: strictly not a dead position
-//!   (a cornered General is matable in principle), but neither side can
-//!   *force* a win, so Sashité declares the draw outright rather than making
-//!   the players shuffle to a repetition or move-limit finish (deciders'
-//!   ruling, 2026-07-10).
+//!   chess/xiongqi capture does not prevent the draw). Two lone Kings cannot
+//!   mate, a xiongqi King among them: the check its face gives is one the
+//!   other King always steps out of (`interactions-chess-xiongqi.md` § End
+//!   of Game).
 //!
 //! The termination status keeps the protocol token `insufficient`
 //! (statuses-sanki.md); "dead position" is the rule-level name.
@@ -67,7 +65,7 @@ pub fn is_dead_position(
         // Pure ōgi: no materially dead configuration is reachable — nothing to
         // detect (rules-of-ogi.md §Dead-Position Detection).
         (Variant::Ogi, Variant::Ogi) => false,
-        // Pure xiongqi: General versus General, the inert hand ignored.
+        // Pure xiongqi: King versus King, the inert hand ignored.
         (Variant::Xiongqi, Variant::Xiongqi) => board_holds_only_royals(&piece_at),
         // Mixed pairings (interactions-*.md): only royals on the board and no
         // droppable material in hand.
@@ -291,11 +289,11 @@ mod tests {
         assert!(!is_dead_position(OGI, &b2, &[], &[]));
     }
 
-    // ── Pure xiongqi: General versus General only ─────────────────────────────
+    // ── Pure xiongqi: King versus King only ───────────────────────────────────
 
     #[test]
-    fn xiongqi_general_versus_general() {
-        let g = board(&[("e1", "G^"), ("e8", "g^")]);
+    fn xiongqi_king_versus_king() {
+        let g = board(&[("e1", "K^"), ("d8", "k^")]);
         assert!(is_dead_position(XIONGQI, &g, &[], &[]));
         // The inert hand is ignored.
         assert!(is_dead_position(XIONGQI, &g, &[piece("s")], &[piece("S")]));
@@ -303,26 +301,25 @@ mod tests {
 
     #[test]
     fn xiongqi_any_extra_material_is_sufficient() {
-        // General + Bear mates, General + Knight mates, a Soldier promotes to
-        // an Empress: no other material class is dead.
-        for token in ["E", "S", "s", "e"] {
-            let cases = [("e1", "G^"), ("e8", "g^"), ("a4", token)];
+        // No other material class is dead: a single Bear, Horse, Cannon or
+        // Soldier of either side keeps the game alive.
+        for token in ["E", "R", "B", "H", "C", "S", "s", "e", "b", "h", "c"] {
+            let cases = [("e1", "K^"), ("d8", "k^"), ("a4", token)];
             let g = board(&cases);
             assert!(!is_dead_position(XIONGQI, &g, &[], &[]), "{token}");
         }
     }
 
-    // ── Mixed pairings: interactions-*.md, unchanged ──────────────────────────
+    // ── Mixed pairings: interactions-*.md ─────────────────────────────────────
 
     #[test]
-    fn mixed_king_versus_general_draws_by_deliberate_ruling() {
-        // Not strictly a dead position — a cornered General is matable in
-        // principle — but no side can force a win (deciders' ruling,
-        // 2026-07-10; interactions-*-xiongqi.md §End of Game).
-        let b = board(&[("e1", "K^"), ("e8", "g^")]);
+    fn mixed_lone_kings_draw() {
+        // A xiongqi King and a chess or an ōgi King alone on the board: the
+        // face gives a check the other King always steps out of
+        // (`interactions-chess-xiongqi.md` § End of Game).
+        let b = board(&[("e1", "K^"), ("d8", "k^")]);
         assert!(is_dead_position(CHESS_V_XIONGQI, &b, &[], &[]));
-        let g = board(&[("e1", "K^"), ("e8", "g^")]);
-        assert!(is_dead_position(OGI_V_XIONGQI, &g, &[], &[]));
+        assert!(is_dead_position(OGI_V_XIONGQI, &b, &[], &[]));
     }
 
     #[test]
@@ -335,21 +332,21 @@ mod tests {
     #[test]
     fn mixed_droppable_hand_revives_the_game() {
         // Ōgi vs xiongqi: a droppable Fu in the ōgi hand keeps the game alive.
-        let b = board(&[("e1", "K^"), ("e8", "g^")]);
+        let b = board(&[("e1", "K^"), ("d8", "k^")]);
         assert!(!is_dead_position(OGI_V_XIONGQI, &b, &[piece("F")], &[]));
     }
 
     #[test]
     fn mixed_board_piece_is_sufficient() {
-        let b = board(&[("e1", "K^"), ("e8", "g^"), ("a1", "R")]);
+        let b = board(&[("e1", "K^"), ("d8", "k^"), ("a1", "R")]);
         assert!(!is_dead_position(CHESS_V_XIONGQI, &b, &[], &[]));
     }
 
     #[test]
     fn mixed_pairs_do_not_inherit_the_chess_material_sets() {
-        // K + B versus G is NOT a detected dead position in a mixed session:
+        // K + B versus K is NOT a detected dead position in a mixed session:
         // the chess-only material sets apply to pure-chess sessions alone.
-        let b = board(&[("e1", "K^"), ("e8", "g^"), ("h1", "B")]);
+        let b = board(&[("e1", "K^"), ("d8", "k^"), ("h1", "B")]);
         assert!(!is_dead_position(CHESS_V_XIONGQI, &b, &[], &[]));
     }
 }
@@ -590,7 +587,7 @@ mod properties {
         ) {
             let mut board: Board = HashMap::new();
             board.insert(sqs[0], piece("K^"));
-            board.insert(sqs[1], piece("g^"));
+            board.insert(sqs[1], piece("k^"));
             let droppable = first_hand.iter().any(|p| p.belongs_to(Side::First))
                 || second_hand.iter().any(|p| p.belongs_to(Side::Second));
             prop_assert_eq!(

@@ -7,9 +7,12 @@
 //!   the skipped square;
 //! - **Fu** (ōgi): **never** captures en passant (it only captures straight).
 //!
-//! The **victim** is any enemy foot-soldier that just played the double step,
-//! hence carrying the diminished `-` marker (`-P` or `-S`; the ōgi Fu has no
-//! double step, hence is never a victim). Since both double steps advance straight, the victim's square is
+//! The **victim** is an enemy foot-soldier that just played the double step,
+//! hence carrying the diminished `-` marker — a chess Pawn, `-P`: the ōgi Fu
+//! and the xiongqi Soldier have no double step, hence are never victims. So
+//! en passant occurs between two chess players, and one way between chess and
+//! xiongqi — the Soldier takes the Pawn, never the reverse
+//! (`interactions-chess-xiongqi.md` § En passant). The victim's square is
 //! deduced uniformly: one rank **beyond** the destination square, in the
 //! opponent's marching direction — `to.offset(0, forward(side.flip()))`.
 //!
@@ -60,11 +63,11 @@ pub fn en_passant_capture(
         // Pawn: one diagonal forward step.
         Variant::Chess => is_diagonal_forward_step(side, from, to),
         // Soldier: one sideways step, past the river. On any position the
-        // engine itself produces the crossing is automatic (a `-` victim only
-        // exists on double-step landing ranks, whose adjacent files are past
-        // the river for the capturer) — the explicit gate is defense in depth
-        // against crafted inputs (rules-of-xiongqi §Illegal Moves: no sideways
-        // step before the river).
+        // engine itself produces the crossing is automatic (the Soldier
+        // stands on the rank of the skipped square — the Pawn's home rank
+        // plus one —, which is past the river for it) — the explicit gate is
+        // defense in depth against crafted inputs (rules-of-xiongqi §Illegal
+        // Moves: no sideways step before the river).
         Variant::Xiongqi => {
             is_sideways_step(from, to) && crate::movement::foot_soldier::crossed_river(side, from)
         }
@@ -175,19 +178,19 @@ mod tests {
     }
 
     #[test]
-    fn xiongqi_soldier_sideways_capture() {
-        // Red soldier g6; black soldier f5 having played f7->f5 (`-s`), skipped square f6.
-        let b = board(&[("g6", "S"), ("f5", "-s")]);
-        assert_eq!(
-            en_passant_capture(XIONGQI, Side::First, sq("g6"), sq("f6"), &b),
-            Some(sq("f5"))
-        );
-        // From the other adjacent file (e6): same victim.
-        let b2 = board(&[("e6", "S"), ("f5", "-s")]);
-        assert_eq!(
-            en_passant_capture(XIONGQI, Side::First, sq("e6"), sq("f6"), &b2),
-            Some(sq("f5"))
-        );
+    fn no_en_passant_between_two_xiongqi_players() {
+        // The Soldier never double-steps and never bears `-`: beside a
+        // Soldier, whatever the token spells, a sideways step captures
+        // nothing en passant.
+        for victim in ["s", "-s", "+s"] {
+            let squares = [("g6", "S"), ("f5", victim)];
+            let b = board(&squares);
+            assert_eq!(
+                en_passant_capture(XIONGQI, Side::First, sq("g6"), sq("f6"), &b),
+                None,
+                "{victim}"
+            );
+        }
     }
 
     #[test]
@@ -208,12 +211,58 @@ mod tests {
 
     #[test]
     fn cross_xiongqi_soldier_takes_chess_pawn() {
-        // Red xiongqi soldier g6 takes a diminished black chess pawn f5 (`-p`).
+        // Red xiongqi soldier g6 takes a diminished black chess pawn f5 (`-p`)
+        // having played f7->f5, by its sideways step onto the skipped f6.
         let b = board(&[("g6", "S"), ("f5", "-p")]);
         assert_eq!(
             en_passant_capture(XIONGQI_CHESS, Side::First, sq("g6"), sq("f6"), &b),
             Some(sq("f5"))
         );
+        // From the other adjacent file (e6): same victim.
+        let b2 = board(&[("e6", "S"), ("f5", "-p")]);
+        assert_eq!(
+            en_passant_capture(XIONGQI_CHESS, Side::First, sq("e6"), sq("f6"), &b2),
+            Some(sq("f5"))
+        );
+        // Without the marker the same step is a quiet move.
+        let b3 = board(&[("g6", "S"), ("f5", "p")]);
+        assert_eq!(
+            en_passant_capture(XIONGQI_CHESS, Side::First, sq("g6"), sq("f6"), &b3),
+            None
+        );
+        // The worked geometry of `interactions-chess-xiongqi.md`, the Soldier
+        // in the second seat: the Pawn e2-e4, a Soldier on d3 or f3 steps
+        // onto e3 and removes the Pawn from e4.
+        for from in ["d3", "f3"] {
+            let squares = [(from, "s"), ("e4", "-P")];
+            let b = board(&squares);
+            assert_eq!(
+                en_passant_capture(CHESS_XIONGQI, Side::Second, sq(from), sq("e3"), &b),
+                Some(sq("e4")),
+                "{from}"
+            );
+        }
+        // The Soldier's forward move is never an en passant capture.
+        let b = board(&[("e4", "s"), ("e2", "-P")]);
+        assert_eq!(
+            en_passant_capture(CHESS_XIONGQI, Side::Second, sq("e4"), sq("e3"), &b),
+            None
+        );
+    }
+
+    #[test]
+    fn a_chess_pawn_never_takes_a_xiongqi_soldier_en_passant() {
+        // One way only: the Soldier has no double step, so the Pawn beside it
+        // takes nothing on the square behind it, whatever the token spells.
+        for soldier in ["s", "-s", "+s"] {
+            let squares = [("e5", "P"), ("d5", soldier)];
+            let b = board(&squares);
+            assert_eq!(
+                en_passant_capture(CHESS_XIONGQI, Side::First, sq("e5"), sq("d6"), &b),
+                None,
+                "{soldier}"
+            );
+        }
     }
 
     #[test]
@@ -262,25 +311,25 @@ mod tests {
     #[test]
     fn a_token_its_variant_does_not_list_neither_captures_nor_is_captured() {
         // A foreign token — the derivation marker between two different
-        // variants — is no Pawn, whatever its letter; nor is a letter of the
-        // other camp's vocabulary.
-        // (Chess against xiongqi, where a Pawn does take a marked Soldier.)
+        // variants — is no Soldier and no Pawn, whatever its letter; nor is a
+        // letter of the other camp's vocabulary.
+        // (Xiongqi against chess, where a Soldier does take a marked Pawn.)
         let takes = |capturer: &'static str, victim: &'static str| {
-            let squares = [("e5", capturer), ("d5", victim)];
+            let squares = [("e6", capturer), ("d5", victim)];
             en_passant_capture(
-                CHESS_XIONGQI,
+                XIONGQI_CHESS,
                 Side::First,
-                sq("e5"),
+                sq("e6"),
                 sq("d6"),
                 board(&squares),
             )
         };
-        assert_eq!(takes("P", "-s"), Some(sq("d5")));
-        for capturer in ["P'", "F", "S"] {
-            assert_eq!(takes(capturer, "-s"), None, "{capturer}");
+        assert_eq!(takes("S", "-p"), Some(sq("d5")));
+        for capturer in ["S'", "P", "F", "+S", "-S"] {
+            assert_eq!(takes(capturer, "-p"), None, "{capturer}");
         }
-        for victim in ["-s'", "-p", "-f", "s", "+s"] {
-            assert_eq!(takes("P", victim), None, "{victim}");
+        for victim in ["-p'", "-s", "-f", "p", "+p"] {
+            assert_eq!(takes("S", victim), None, "{victim}");
         }
         // Between two variants of one style the marker is silent.
         let b = board(&[("e5", "P'"), ("d5", "-p'")]);

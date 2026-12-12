@@ -31,7 +31,7 @@ use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
 use crate::domain::variant::Variant;
-use crate::legality::castling::{resolve_castling, royal_letter};
+use crate::legality::castling::resolve_castling;
 use crate::legality::drops::{drop_is_legal, is_droppable};
 use crate::legality::en_passant::en_passant_capture;
 use crate::legality::promotion::resolve_promotion;
@@ -83,17 +83,14 @@ fn resolve_board(
         _ => return Err(IllegalReason::NoMoverPieceAtSource),
     };
 
-    // Castling (the variants that castle: chess, xiongqi): the variant's royal
-    // moving onto its c/g home square. Castling always lands on an EMPTY
-    // square; in xiongqi the General also captures at Chariot range, so a
-    // two-file displacement onto an OCCUPIED square falls through to the
-    // ordinary resolution (a Chariot-style capture, never a castling —
-    // rules-of-xiongqi § Castling). For a chess King the fall-through is
-    // vacuous (no two-file King move exists outside castling), so the occupied
-    // case is rejected downstream. An ōgi King never castles: its two-file
-    // displacement is an ordinary, unreachable destination.
+    // Castling (the variant that castles: chess): the variant's royal moving
+    // onto its c/g home square. Castling always lands on an EMPTY square; a
+    // two-file displacement onto an OCCUPIED one falls through to the
+    // ordinary resolution, where no King reaches it. An ōgi or a xiongqi King
+    // never castles: its two-file displacement is an ordinary, unreachable
+    // destination.
     if variant.castles()
-        && mover.kind_letter() == royal_letter(variant)
+        && mover.is_royal()
         && is_castle_target(side, from, to)
         && piece_at(to).is_none()
     {
@@ -137,10 +134,12 @@ fn resolve_board(
         });
     }
 
-    // Promotion: resolve the piece that actually lands on `to`. Off the promotion
-    // rank `resolve_promotion` returns `None` (the mover is placed unchanged) and
-    // rejects a superfluous actor; en passant never lands on a promotion rank, so
-    // the two cases never combine.
+    // Promotion: resolve the piece that actually lands on `to`. Where the move
+    // does not promote — off the promotion rank or zone, or with the option
+    // declined (ōgi in its zone, the xiongqi Soldier on its last rank) —
+    // `resolve_promotion` returns `None` (the mover is placed unchanged); it
+    // rejects a superfluous actor. En passant never lands on a promotion rank,
+    // so the two cases never combine.
     let placed = match resolve_promotion(variants, mover, from, to, actor) {
         Ok(Some(promoted)) => promoted,
         Ok(None) => mover,
@@ -384,29 +383,33 @@ mod tests {
     }
 
     #[test]
-    fn xiongqi_en_passant_resolved_despite_pseudo_legal_sideways_step() {
-        // Pure xiongqi: First Soldier g6 (past the river), Second's `-s` on f5
-        // just double-stepped; the sideways step g6->f6 onto the EMPTY skipped
-        // square is pseudo-legally reachable, and MUST still resolve as the
-        // en-passant capture of f5 — not as a quiet step.
-        let p = pos("7g^/8/6S1/5-s2/8/8/8/G^7 / C/c");
-        let effect = resolve(&p, &board_move("g6", "f6")).expect("legal");
-        assert_eq!(
-            effect,
-            Effect::Board {
-                from: sq("g6"),
-                to: sq("f6"),
-                placed: piece("S"),
-                captured: Some(sq("f5")),
-            }
-        );
+    fn no_en_passant_between_two_xiongqi_players() {
+        // Pure xiongqi: a Soldier never double-steps, so the sideways step
+        // g6->f6 beside a Soldier on f5 is a quiet step — whatever a crafted
+        // token spells (`-s` is no piece at all).
+        for victim in ["s", "-s"] {
+            let p = pos(&format!("7k^/8/6S1/5{victim}2/8/8/8/K^7 / C/c"));
+            let effect = resolve(&p, &board_move("g6", "f6")).expect("legal");
+            assert_eq!(
+                effect,
+                Effect::Board {
+                    from: sq("g6"),
+                    to: sq("f6"),
+                    placed: piece("S"),
+                    captured: None,
+                },
+                "{victim}"
+            );
+        }
     }
 
     #[test]
     fn cross_variant_soldier_takes_chess_pawn_en_passant() {
         // First plays xiongqi, Second plays chess: Soldier g6 takes the
-        // double-stepped `-p` on f5 via the sideways step onto f6.
-        let p = pos("7k^/8/6S1/5-p2/8/8/8/G^7 / C/w");
+        // double-stepped `-p` on f5 via the sideways step onto f6. The step
+        // onto the EMPTY skipped square is pseudo-legally reachable, and MUST
+        // still resolve as the en-passant capture of f5 — not as a quiet step.
+        let p = pos("7k^/8/6S1/5-p2/8/8/8/K^7 / C/w");
         let effect = resolve(&p, &board_move("g6", "f6")).expect("legal");
         assert_eq!(
             effect,
@@ -423,7 +426,7 @@ mod tests {
     fn victimless_sideways_step_stays_quiet() {
         // Same geometry with no `-` victim behind the skipped square: the
         // sideways step is an ordinary quiet move, no capture is invented.
-        let p = pos("7g^/8/6S1/8/8/8/8/G^7 / C/c");
+        let p = pos("7k^/8/6S1/8/8/8/8/K^7 / C/c");
         let effect = resolve(&p, &board_move("g6", "f6")).expect("legal");
         assert_eq!(
             effect,

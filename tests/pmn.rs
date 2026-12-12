@@ -47,9 +47,9 @@ fn cased(piece: Piece) -> char {
     }
 }
 
-/// Piece Identity without the transient state markers: in chess and xiongqi
-/// every state is transient; in ōgi the state `+` is the promotion, which is
-/// the piece.
+/// Piece Identity without the transient state markers: in chess every state
+/// is transient (and a xiongqi piece bears none but its King's `-`); in ōgi
+/// the state `+` is the promotion, which is the piece.
 fn identity(piece: Piece, variant: Variant) -> (char, bool, bool, bool) {
     (
         cased(piece),
@@ -59,13 +59,19 @@ fn identity(piece: Piece, variant: Variant) -> (char, bool, bool, bool) {
     )
 }
 
-/// The foot-soldier that double-steps and promotes on the last rank: the
-/// chess Pawn, the xiongqi Soldier.
+/// The foot-soldier that promotes on the last rank to a piece the mover
+/// names, and that captures en passant: the chess Pawn, the xiongqi Soldier.
 fn is_pawn_like(piece: Piece, variant: Variant) -> bool {
     matches!(
         (variant, piece.kind_letter()),
         (Variant::Chess, 'P') | (Variant::Xiongqi, 'S')
     )
+}
+
+/// The one foot-soldier that double-steps, and so the one en passant victim:
+/// the chess Pawn.
+fn double_steps(piece: Piece, variant: Variant) -> bool {
+    matches!((variant, piece.kind_letter()), (Variant::Chess, 'P'))
 }
 
 /// Ranks to the mover's last rank: 0 on it.
@@ -165,8 +171,15 @@ fn expected_pmn(before: &Position, mv: &Move, after: &Position) -> (String, &'st
                 captured = Some(enemy_off_dst[0].1);
                 assert!(
                     is_pawn_like(mover, mover_variant)
-                        && is_pawn_like(captured.unwrap(), victim_variant)
+                        && double_steps(captured.unwrap(), victim_variant)
                 );
+                // A Pawn takes diagonally, a Soldier sideways; the victim
+                // stands one rank behind the square landed on.
+                match mover_variant {
+                    Variant::Xiongqi => assert!(from.rank() == to.rank()),
+                    _ => assert!(from.rank() != to.rank() && from.file() != to.file()),
+                }
+                assert!(enemy_off_dst[0].0.file() == to.file());
                 ('~', "E3 en passant")
             } else if captured.is_some() {
                 ('+', "E1 capture")
@@ -183,10 +196,17 @@ fn expected_pmn(before: &Position, mv: &Move, after: &Position) -> (String, &'st
                 out.push('=');
                 match mover_variant {
                     Variant::Chess | Variant::Xiongqi => {
-                        // On the last rank, to a target the mover chose.
+                        // On the last rank, to a target the mover chose — by
+                        // the move that reaches it, or, for the Soldier, by a
+                        // later one along it.
                         assert!(is_pawn_like(mover, mover_variant));
-                        assert!(ranks_to_go(mover_side, *to) == 0 && from.rank() != to.rank());
+                        assert!(ranks_to_go(mover_side, *to) == 0);
+                        assert!(mover_variant == Variant::Xiongqi || from.rank() != to.rank());
                         assert!(arrived.is_normal());
+                        assert!(
+                            !matches!(cased(arrived).to_ascii_uppercase(), 'C' | 'K' | 'S' | 'P'),
+                            "never a Cannon, a King or a foot-soldier"
+                        );
                         assert_eq!(
                             name.letter_for(mover_variant),
                             Some(cased(arrived).to_ascii_uppercase())
@@ -215,9 +235,16 @@ fn expected_pmn(before: &Position, mv: &Move, after: &Position) -> (String, &'st
                 assert!(actor.is_none());
                 // Where a promotion is mandatory, the move promoted.
                 match mover_variant {
-                    Variant::Chess | Variant::Xiongqi => assert!(
+                    Variant::Chess => assert!(
                         !(is_pawn_like(mover, mover_variant) && ranks_to_go(mover_side, *to) == 0)
                     ),
+                    // The Soldier's is an option: it may stand unpromoted on
+                    // its last rank.
+                    Variant::Xiongqi => {
+                        if is_pawn_like(mover, mover_variant) && ranks_to_go(mover_side, *to) == 0 {
+                            *SOLDIER_DECLINED.lock().unwrap() += 1;
+                        }
+                    }
                     Variant::Ogi => {
                         assert!(!ogi_stuck(arrived, *to), "a forced promotion was declined");
                         if in_ogi_zone(mover_side, *from) || in_ogi_zone(mover_side, *to) {
@@ -288,6 +315,8 @@ fn expected_hand_token(
 
 /// Ōgi moves that could have promoted and did not (the choice is exercised).
 static DECLINED: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+/// Xiongqi Soldier moves ending on the last rank that did not promote.
+static SOLDIER_DECLINED: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
 
 /// Every check on one legal move; returns the effect's name for the tally.
 fn check(before: &Position, mv: &Move) -> &'static str {
@@ -308,12 +337,13 @@ fn check(before: &Position, mv: &Move) -> &'static str {
     for other in other_spellings(&derived) {
         // One content, one string. A spelling that reads as this very content
         // is refused, and told what the canonical string is. The only other
-        // content a spelling can reach is the same displacement with an ōgi
-        // promotion declined (its `=` suffix dropped) — another move, with a
-        // canonical string of its own.
+        // content a spelling can reach is the same displacement with an
+        // optional promotion declined (its `=` suffix dropped) — ōgi's in the
+        // zone, the xiongqi Soldier's on the last rank —, another move, with
+        // a canonical string of its own.
         let read = pmn::from_pmn(before, &other);
         let same = read.as_ref() == Ok(mv);
-        let declined = before.active_variant() == Variant::Ogi
+        let declined = before.active_variant() != Variant::Chess
             && matches!(
                 (mv, &read),
                 (
@@ -371,7 +401,38 @@ fn corpus_vectors_derive_and_round_trip() {
     let pinned: BTreeMap<&str, &str> = [
         ("legality.quiet-move-rook-a1-a4", "a1-a4"),
         ("legality.kingside-castling-e1-g1", "e1~g1"),
-        ("legality.xiongqi-kingside-castling-e1-g1", "e1~g1"),
+        ("legality.xiongqi-soldier-promotes-to-horse", "d7-d8=H"),
+        ("legality.xiongqi-soldier-declines-its-promotion", "d7-d8"),
+        (
+            "legality.xiongqi-soldier-promotes-later-along-the-last-rank",
+            "d8-e8=E",
+        ),
+        (
+            "legality.xiongqi-soldier-promotes-on-a-sideways-capture-along-the-last-rank",
+            "d8+e8=R",
+        ),
+        (
+            "legality.xiongqi-second-player-promotes-on-rank-1",
+            "d2-d1=h",
+        ),
+        ("legality.xiongqi-cannon-captures-over-one-screen", "b2+b7"),
+        ("legality.xiongqi-lateral-en-passant-capture", "g6~f6"),
+        (
+            "legality.ep-canonicality-marked-sideways-step-is-the-capture",
+            "d3~e3",
+        ),
+        (
+            "legality.ep-canonicality-unmarked-sideways-step-is-quiet",
+            "d3-e3",
+        ),
+        (
+            "legality.chess-xiongqi-captured-rook-loses-its-castling-marker",
+            "a5+a1",
+        ),
+        (
+            "legality.face-on-the-f-file-leaves-queenside-castling",
+            "e1~c1",
+        ),
         (
             "legality.en-passant-executed-the-taken-pawn-leaves-b4",
             "a4~b3",
@@ -475,10 +536,18 @@ fn random_games_on_every_pairing() {
         }
     }
     let declined = *DECLINED.lock().unwrap();
-    eprintln!("moves checked by effect: {tally:?}; ōgi promotions declined: {declined}");
+    let soldier_declined = *SOLDIER_DECLINED.lock().unwrap();
+    eprintln!(
+        "moves checked by effect: {tally:?}; ōgi promotions declined: {declined}; \
+         xiongqi promotions declined: {soldier_declined}"
+    );
     assert!(declined > 0, "no ōgi promotion was ever declined");
-    // En passant is rare in random play; the corpus covers it (four vectors,
-    // the xiongqi lateral one included).
+    assert!(
+        soldier_declined > 0,
+        "no xiongqi promotion was ever declined"
+    );
+    // En passant is rare in random play; the corpus covers it (the chess
+    // ones, and the xiongqi Soldier's sideways capture of a Pawn).
     for effect in [
         "E1 quiet",
         "E1 capture",

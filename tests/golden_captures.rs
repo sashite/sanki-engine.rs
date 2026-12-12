@@ -16,15 +16,15 @@
 //!   of the taken piece — only the `+`/`-` markers drop, which demotes an ōgi
 //!   promoted piece (the Tokin to a Fu, the Free Gold to a Gold General); the
 //!   resulting hand is *inert* (wrong case);
-//! - an **ōgi** capturer converts any non-ōgi piece into a **Fu of its own side**
+//! - an **ōgi** capturer converts a non-ōgi piece into a **Fu of its own side**
 //!   (droppable), and flips the side of an ōgi piece, demoted if promoted.
 //!
 //! Common setup: the capturer's Rook/Chariot (first player) is on `a1`, the
 //! captured piece (second player) on `a5`; the move is always the capture
-//! `a1 x a5`. The opposing king is placed on `h8` — not on the `e`-file — to avoid
-//! a **xiongqi General**, which attacks like a Chariot, putting the capturer's
-//! king in check along the shared file (which would make the capture illegal).
-//! This file is **self-contained**.
+//! `a1 x a5`. The opposing king is placed on `h8` — off the `e`-file and off
+//! the first rank — so that no **xiongqi King** faces the other royal: the
+//! face is a check, and would make another position of it. No piece on `a5`
+//! attacks `e1` either. This file is **self-contained**.
 
 #![allow(
     clippy::unwrap_used,
@@ -103,27 +103,27 @@ fn captures_transform_the_piece_in_hand() {
         // Case 1: xiongqi takes an ōgi Tokin -> demoted Fu, inert.
         (
             "xiongqi <- ōgi tokin (case 1)",
-            "7k^/8/8/+f7/8/8/8/R3G^3 / C/j",
-            "7k^/8/8/R7/8/8/8/4G^3 f/ j/C",
+            "7k^/8/8/+f7/8/8/8/R3K^3 / C/j",
+            "7k^/8/8/R7/8/8/8/4K^3 f/ j/C",
         ),
         // Case 3: ōgi takes a xiongqi piece -> ōgi Fu, droppable.
         (
             "ōgi <- xiongqi (case 3)",
-            "7g^/8/8/e7/8/8/8/R3K^3 / J/c",
-            "7g^/8/8/R7/8/8/8/4K^3 F/ c/J",
+            "7k^/8/8/h7/8/8/8/R3K^3 / J/c",
+            "7k^/8/8/R7/8/8/8/4K^3 F/ c/J",
         ),
         // --- Chess vs Xiongqi (interactions-chess-xiongqi.md) ---
         // Case 1: chess takes a xiongqi piece -> identity, inert.
         (
             "chess <- xiongqi (case 1)",
-            "7g^/8/8/r7/8/8/8/R3K^3 / W/c",
-            "7g^/8/8/R7/8/8/8/4K^3 r/ c/W",
+            "7k^/8/8/c7/8/8/8/R3K^3 / W/c",
+            "7k^/8/8/R7/8/8/8/4K^3 c/ c/W",
         ),
         // Case 2: xiongqi takes a chess piece -> identity, inert.
         (
             "xiongqi <- chess (case 2)",
-            "7k^/8/8/q7/8/8/8/R3G^3 / C/w",
-            "7k^/8/8/R7/8/8/8/4G^3 q/ w/C",
+            "7k^/8/8/n7/8/8/8/R3K^3 / C/w",
+            "7k^/8/8/R7/8/8/8/4K^3 n/ w/C",
         ),
         // --- Pure variants ---
         // Pure chess: identity, opponent's case kept, inert.
@@ -147,8 +147,8 @@ fn captures_transform_the_piece_in_hand() {
         // Pure xiongqi: identity, opponent's case kept, inert.
         (
             "pure xiongqi",
-            "7g^/8/8/r7/8/8/8/R3G^3 / C/c",
-            "7g^/8/8/R7/8/8/8/4G^3 r/ c/C",
+            "7k^/8/8/r7/8/8/8/R3K^3 / C/c",
+            "7k^/8/8/R7/8/8/8/4K^3 r/ c/C",
         ),
     ];
 

@@ -219,8 +219,8 @@ fn has_move(
 
     // 2. Castling (`resolve_castling` answers `None` for a variant that does
     // not castle, and otherwise checks all the legality — including the
-    // empty-destination rule, so a xiongqi
-    // Chariot-style General capture is never double-counted here).
+    // empty-destination rule and the face of a xiongqi King on the royal's
+    // path).
     {
         let rank = home_rank(side);
         if let Some(king_from) = Square::new(KING_FILE, rank) {

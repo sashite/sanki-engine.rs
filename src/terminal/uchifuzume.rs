@@ -184,18 +184,20 @@ mod tests {
     }
 
     #[test]
-    fn mating_fu_drop_is_uchifuzume_against_a_xiongqi_general() {
-        // Same box again, mated side xiongqi. The General cannot step
-        // diagonally at all (quiet move: orthogonal-to-empty only; its
-        // "Chariot" capture is likewise orthogonal-only), so g7 was never a
-        // candidate escape for it either way -- only g8 (Knight-covered) and h7
-        // (Gold-defended) need neutralizing, exactly as for the King.
+    fn mating_fu_drop_is_uchifuzume_against_a_xiongqi_king() {
+        // Same box again, mated side xiongqi: its King steps as the others
+        // do, so g7 (Gold-covered), g8 (Knight-covered) and h7 (the Fu,
+        // Gold-defended) are closed to it exactly as to them. Its face gives
+        // it no escape: it is a check on the other royal, not a move.
         let variants = VariantAssignment {
             first: Variant::Ogi,
             second: Variant::Xiongqi,
         };
-        let b = board(&[("h8", "g^"), ("g6", "G"), ("f6", "N")]);
+        let b = board(&[("h8", "k^"), ("g6", "G"), ("f6", "N")]);
         assert!(is_uchifuzume(piece("F"), sq("h7"), variants, &b, &[]));
+        // With the Knight gone the xiongqi King steps to g8: no mate.
+        let b = board(&[("h8", "k^"), ("g6", "G")]);
+        assert!(!is_uchifuzume(piece("F"), sq("h7"), variants, &b, &[]));
     }
 
     #[test]
@@ -213,15 +215,15 @@ mod tests {
     }
 
     #[test]
-    fn mating_fu_drop_is_uchifuzume_for_a_second_side_dropper_against_a_xiongqi_general() {
+    fn mating_fu_drop_is_uchifuzume_for_a_second_side_dropper_against_a_xiongqi_king() {
         // Combines both new axes: Second (ōgi) drops, mating First's xiongqi
-        // General cornered on a1 -- same board as the pure mirror above, a
-        // General standing in for the King.
+        // King cornered on a1 -- same board as the pure mirror above, the
+        // xiongqi King standing in for the ōgi one.
         let variants = VariantAssignment {
             first: Variant::Xiongqi,
             second: Variant::Ogi,
         };
-        let b = board(&[("a1", "G^"), ("b3", "g"), ("c3", "n")]);
+        let b = board(&[("a1", "K^"), ("b3", "g"), ("c3", "n")]);
         assert!(is_uchifuzume(piece("f"), sq("a2"), variants, &b, &[]));
     }
 

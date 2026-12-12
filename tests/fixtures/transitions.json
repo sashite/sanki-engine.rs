@@ -54,5 +54,47 @@
     "ply": ["f7", "f8", "tokin"],
     "expected": "4-k^+F2/8/8/8/8/8/8/4K^3 / j/J",
     "status": "ongoing"
+  },
+  {
+    "name": "Cannon capture (xiongqi) — over exactly one screen",
+    "feen": "7k^/1h6/8/1s6/8/8/1C6/4K^3 / C/c",
+    "ply": ["b2", "b7", null],
+    "expected": "7k^/1C6/8/1s6/8/8/8/4K^3 h/ c/C",
+    "status": "ongoing"
+  },
+  {
+    "name": "Soldier reaching the last rank (xiongqi) — the promotion declined",
+    "feen": "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+    "ply": ["d7", "d8", null],
+    "expected": "3S4/8/7k^/8/8/8/8/4K^3 / c/C",
+    "status": "ongoing"
+  },
+  {
+    "name": "Soldier promotion along the last rank (xiongqi) — to the Empress",
+    "feen": "3S4/8/7k^/8/8/8/8/4K^3 / C/c",
+    "ply": ["d8", "e8", "empress"],
+    "expected": "4E3/8/7k^/8/8/8/8/4K^3 / c/C",
+    "status": "ongoing"
+  },
+  {
+    "name": "the face (xiongqi against chess) — the xiongqi King steps onto the open file and gives check",
+    "feen": "3k^4/8/8/8/8/P7/8/4K^3 / c/W",
+    "ply": ["d8", "e8", null],
+    "expected": "4k^3/8/8/8/8/P7/8/4-K^3 / W/c",
+    "status": "ongoing"
+  },
+  {
+    "name": "en passant (xiongqi against chess) — the Soldier's sideways step takes the Pawn",
+    "feen": "4k^3/8/8/8/4-P3/3s4/8/K^7 / c/W",
+    "ply": ["d3", "e3", null],
+    "expected": "4k^3/8/8/8/8/4s3/8/K^7 /P W/c",
+    "status": "ongoing"
+  },
+  {
+    "name": "stalemate (xiongqi against chess) — the last capture leaves two lone Kings, the face closing the last square",
+    "feen": "8/8/8/8/2k^5/1N6/8/K^7 / c/W",
+    "ply": ["c4", "b3", null],
+    "expected": "8/8/8/8/8/1k^6/8/K^7 /N W/c",
+    "status": "stalemate"
   }
 ]

@@ -3,6 +3,12 @@
 //! converts pseudo-legality (geometry + blocking) into legality for simple
 //! moves, captures, en passant and drops.
 //!
+//! "In check" is the kernel's relation (*Kernel — Sanki* §I.3, §I.4 A6): the
+//! royal's square **threatened** — attacked, or faced by a xiongqi King. So
+//! the one filter also refuses entering an open file or rank of that King,
+//! moving off it the piece that stood alone between the two royals, and,
+//! between two xiongqi Kings, any move that opens a line between them.
+//!
 //! The module is **decoupled from `Position` and `Qi`**: it resolves the move
 //! into a minimal board effect, applied on the fly over the `piece_at` closure,
 //! without materializing the next position.
@@ -26,7 +32,8 @@ use crate::legality::check::in_check;
 ///   square **distinct** from `to`).
 ///
 /// `variants` is the pairing's assignment, under which each potential attacker
-/// attacks by the variant of its style.
+/// attacks by the variant of its style, and a royal has the face when its
+/// variant gives it one.
 ///
 /// **Castling** is not handled here: it moves two pieces and forbids *passing
 /// through* check; its legality belongs to [`crate::legality::castling`].

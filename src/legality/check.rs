@@ -12,7 +12,7 @@ use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
 use crate::domain::variant::VariantAssignment;
-use crate::movement::attack::is_attacked;
+use crate::movement::attack::is_threatened;
 
 /// Locates the square of side `side`'s royal, if it is present on the board.
 ///
@@ -29,11 +29,15 @@ pub fn royal_square(side: Side, piece_at: impl Fn(Square) -> Option<Piece>) -> O
     })
 }
 
-/// True if side `side`'s royal is in check: its square is attacked by at least
-/// one enemy piece.
+/// True if side `side`'s royal is in check: its square is **threatened** by
+/// the other side — attacked by at least one enemy piece, or faced by an
+/// enemy royal that has the face (*Kernel — Sanki* §I.3).
 ///
 /// `variants` is the pairing's assignment: each attacker attacks by the variant
-/// of its style (see [`crate::movement::attack`]). With no
+/// of its style, and a royal has the face when its variant gives it one (see
+/// [`crate::movement::attack`]). Between a xiongqi King and a chess or an ōgi
+/// King the face is one-sided; between two xiongqi Kings it is mutual, and
+/// both sides are then in check at once. With no
 /// royal for `side`, returns `false`: there is no royal to put in check. Callers
 /// that must distinguish this case (malformed position) use [`royal_square`]
 /// first.
@@ -45,7 +49,7 @@ pub fn in_check(
     piece_at: impl Fn(Square) -> Option<Piece>,
 ) -> bool {
     match royal_square(side, &piece_at) {
-        Some(royal) => is_attacked(royal, side.flip(), variants, &piece_at),
+        Some(royal) => is_threatened(royal, side.flip(), variants, &piece_at),
         None => false,
     }
 }
@@ -128,15 +132,68 @@ mod tests {
     }
 
     #[test]
-    fn flying_general_xiongqi() {
-        // Two Generals on the open e-file: mutual check at Chariot range.
-        let b = board(&[("e1", "G^"), ("e8", "g^")]);
+    fn the_face_is_mutual_between_two_xiongqi_kings() {
+        // Two Kings on the open e-file: each is in check from the other.
+        let b = board(&[("e1", "K^"), ("e8", "k^")]);
         assert!(in_check(Side::First, XIONGQI, &b));
         assert!(in_check(Side::Second, XIONGQI, &b));
-        // An interposed piece cuts the line. We pick a Knight: it blocks the
-        // slide without itself threatening the file (a Rook, by contrast, would
-        // give check from e5).
-        let b2 = board(&[("e1", "G^"), ("e8", "g^"), ("e5", "n")]);
-        assert!(!in_check(Side::First, XIONGQI, &b2));
+        // And on an open rank, at any distance.
+        let b = board(&[("a4", "K^"), ("h4", "k^")]);
+        assert!(in_check(Side::First, XIONGQI, &b));
+        assert!(in_check(Side::Second, XIONGQI, &b));
+        // An interposed piece of either side cuts the line. We pick a Bear: it
+        // closes the file without itself threatening it (a Chariot, by
+        // contrast, would give check from e5).
+        for blocker in ["b", "B"] {
+            let squares = [("e1", "K^"), ("e8", "k^"), ("e5", blocker)];
+            let b2 = board(&squares);
+            assert!(!in_check(Side::First, XIONGQI, &b2));
+            assert!(!in_check(Side::Second, XIONGQI, &b2));
+        }
+        // Not on a diagonal.
+        let b = board(&[("a1", "K^"), ("h8", "k^")]);
+        assert!(!in_check(Side::First, XIONGQI, &b));
+    }
+
+    #[test]
+    fn the_face_is_one_sided_against_chess_and_ogi() {
+        for other in [Variant::Chess, Variant::Ogi] {
+            // Xiongqi first: the other King is in check, the xiongqi King is
+            // not.
+            let pairing = VariantAssignment::new(Variant::Xiongqi, other);
+            let b = board(&[("e1", "K^"), ("e8", "k^")]);
+            assert!(in_check(Side::Second, pairing, &b), "{other:?}");
+            assert!(!in_check(Side::First, pairing, &b), "{other:?}");
+            // Xiongqi second: the same, mirrored.
+            let pairing = VariantAssignment::new(other, Variant::Xiongqi);
+            assert!(in_check(Side::First, pairing, &b), "{other:?}");
+            assert!(!in_check(Side::Second, pairing, &b), "{other:?}");
+        }
+        // No face between chess and ōgi, nor within either.
+        let b = board(&[("e1", "K^"), ("e8", "k^")]);
+        for pairing in [
+            CHESS,
+            VariantAssignment::mirror(Variant::Ogi),
+            VariantAssignment::new(Variant::Chess, Variant::Ogi),
+        ] {
+            assert!(!in_check(Side::First, pairing, &b));
+            assert!(!in_check(Side::Second, pairing, &b));
+        }
+    }
+
+    #[test]
+    fn check_by_cannon_needs_exactly_one_screen() {
+        let b = board(&[("e1", "K^"), ("e8", "c"), ("a8", "k^")]);
+        assert!(!in_check(Side::First, XIONGQI, &b), "no screen");
+        let b = board(&[("e1", "K^"), ("e8", "c"), ("e4", "S"), ("a8", "k^")]);
+        assert!(in_check(Side::First, XIONGQI, &b), "one screen");
+        let b = board(&[
+            ("e1", "K^"),
+            ("e8", "c"),
+            ("e4", "S"),
+            ("e6", "s"),
+            ("a8", "k^"),
+        ]);
+        assert!(!in_check(Side::First, XIONGQI, &b), "two screens");
     }
 }

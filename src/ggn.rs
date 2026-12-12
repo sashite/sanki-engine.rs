@@ -17,7 +17,12 @@
 //! (keyed on the rook's `+` state and the royal's non-check state) for the
 //! variants that have them; for ōgi, whose `+` state is the promotion, the
 //! geometry of each promoted form under its `+`-marked key, and the squares
-//! each piece in hand may be dropped on. Everything
+//! each piece in hand may be dropped on; for xiongqi, the Cannon's capture
+//! over a screen (the one possibility with a `deny`: the screen's square is
+//! not `empty`, every other square of the line is), the Horse's leg and the
+//! Bear's eye (`must: empty` squares like any other). The **face** of the
+//! xiongqi King is not in the document: it is no movement (*Kernel — Sanki*
+//! §I.3, A1′), and the King's entries are its eight steps. Everything
 //! above it — royal safety, uchifuzume, promotion, the effects of a move, the
 //! terminations — is the kernel's (*Kernel — Sanki*), and everything the
 //! document says is checked against the engine by `tests/ggn_differential.rs`:
@@ -50,7 +55,7 @@ use crate::legality::promotion::must_promote;
 use crate::movement::foot_soldier::crossed_river;
 use crate::movement::kind::Kind;
 use crate::movement::{
-    forward, gold_directions, lance_direction, leaper, ogi_knight_offsets, silver_directions,
+    forward, gold_directions, lame, lance_direction, leaper, ogi_knight_offsets, silver_directions,
     slider, stepper,
 };
 use alloc_btree::{BTreeMap, Possibility};
@@ -179,11 +184,11 @@ const fn kind(letter: char, royal: bool, states: &'static [State], droppable: bo
 }
 
 /// The piece vocabulary of each variant, with the states a rule gives each
-/// letter. Royals carry the check marker (`-`). In chess and xiongqi,
-/// rook-class pieces carry the castling right (`+`/`-`) and foot-soldiers the
-/// double-step (`+`) and *en passant* (`-`) markers. In ōgi, which has
-/// neither, `+` is the promotion: every piece but the King has a promoted
-/// form, and only the unpromoted ones are in hand.
+/// letter. Royals carry the check marker (`-`). In chess, the Rook carries
+/// the castling right (`+`/`-`) and the Pawn the double-step (`+`) and *en
+/// passant* (`-`) markers. In ōgi, which has neither, `+` is the promotion:
+/// every piece but the King has a promoted form, and only the unpromoted
+/// ones are in hand. A xiongqi piece carries no marker but its King's.
 fn kinds(variant: Variant) -> Vec<Listed> {
     match variant {
         Variant::Chess => vec![
@@ -205,12 +210,13 @@ fn kinds(variant: Variant) -> Vec<Listed> {
             kind('F', false, NE, true),
         ],
         Variant::Xiongqi => vec![
-            kind('G', true, ND, false),
+            kind('K', true, ND, false),
             kind('E', false, N, false),
-            kind('R', false, NED, false),
+            kind('R', false, N, false),
             kind('B', false, N, false),
-            kind('N', false, N, false),
-            kind('S', false, NED, false),
+            kind('H', false, N, false),
+            kind('C', false, N, false),
+            kind('S', false, N, false),
         ],
     }
 }
@@ -321,6 +327,47 @@ fn step(dests: &mut Dests, from: Square, dirs: &[(i8, i8)]) {
     }
 }
 
+/// A lame leap: the destination empty or enemy, the square passed through —
+/// the Horse's leg, the Bear's eye — empty.
+fn lame_leap(dests: &mut Dests, from: Square, paths: &[lame::Path]) {
+    for &((vf, vr), (df, dr)) in paths {
+        if let (Some(via), Some(to)) = (from.offset(vf, vr), from.offset(df, dr)) {
+            empty_or_enemy(dests, &[via], to);
+        }
+    }
+}
+
+/// The Cannon (xiongqi): on each orthogonal ray, the Chariot's slide onto an
+/// **empty** square (every square up to it empty), and the capture of an
+/// **enemy** beyond exactly one screen — one possibility per square the
+/// screen may stand on: that square denied `empty`, every other square
+/// between the Cannon and its prey `empty` (*Kernel — Sanki* §I.3, A1).
+fn cannon(dests: &mut Dests, from: Square) {
+    for &(df, dr) in &slider::ORTHOGONAL {
+        for (to, path) in ray(from, df, dr) {
+            // The slide.
+            let mut quiet = Possibility::default();
+            for sq in &path {
+                quiet.must.insert(sq.to_string(), "empty".to_owned());
+            }
+            quiet.must.insert(to.to_string(), "empty".to_owned());
+            push(dests, to, quiet);
+            // The capture, one possibility per screen square.
+            for screen in &path {
+                let mut p = Possibility::default();
+                for sq in &path {
+                    if sq != screen {
+                        p.must.insert(sq.to_string(), "empty".to_owned());
+                    }
+                }
+                p.must.insert(to.to_string(), "enemy".to_owned());
+                p.deny.insert(screen.to_string(), "empty".to_owned());
+                push(dests, to, p);
+            }
+        }
+    }
+}
+
 fn board_moves(variant: Variant, side: Side, letter: char, state: State, from: Square) -> Dests {
     let mut dests = Dests::new();
     // What the token is: the engine's own reading of (variant, letter, `+`).
@@ -329,31 +376,20 @@ fn board_moves(variant: Variant, side: Side, letter: char, state: State, from: S
     };
     match kind {
         Kind::King => step(&mut dests, from, &stepper::KING),
-        Kind::General => {
-            // General (xiongqi): an orthogonal step onto an empty square, a
-            // capture at Chariot range.
-            for &(df, dr) in &slider::ORTHOGONAL {
-                if let Some(to) = from.offset(df, dr) {
-                    push(&mut dests, to, must(&[(to, "empty")]));
-                }
-                for (to, path) in ray(from, df, dr) {
-                    let mut p = Possibility::default();
-                    for sq in &path {
-                        p.must.insert(sq.to_string(), "empty".to_owned());
-                    }
-                    p.must.insert(to.to_string(), "enemy".to_owned());
-                    push(&mut dests, to, p);
-                }
-            }
-        }
         Kind::Queen => slide(&mut dests, from, &slider::OCTILINEAR),
         Kind::Rook => slide(&mut dests, from, &slider::ORTHOGONAL),
         Kind::Bishop => slide(&mut dests, from, &slider::DIAGONAL),
         Kind::Knight => step(&mut dests, from, &leaper::KNIGHT),
         Kind::Empress => {
-            slide(&mut dests, from, &slider::ORTHOGONAL);
+            slide(&mut dests, from, &slider::DIAGONAL);
             step(&mut dests, from, &leaper::KNIGHT);
         }
+        Kind::Bear => {
+            step(&mut dests, from, &slider::DIAGONAL);
+            lame_leap(&mut dests, from, &lame::BEAR_FAR);
+        }
+        Kind::XiongqiHorse => lame_leap(&mut dests, from, &lame::HORSE),
+        Kind::Cannon => cannon(&mut dests, from),
         Kind::FootSoldier => foot_soldier(&mut dests, variant, side, state, from),
         Kind::Gold => step(&mut dests, from, &gold_directions(side)),
         Kind::Silver => step(&mut dests, from, &silver_directions(side)),
@@ -408,34 +444,34 @@ fn castling(dests: &mut Dests, variant: Variant, side: Side, from: Square) {
     }
 }
 
-/// The `-`-marked foot-soldiers an opponent of `side` may field — those of
-/// the variants whose foot-soldier double-steps: the possible *en passant*
-/// victims. An ōgi Fu is never one.
-fn victims(side: Side) -> [String; 2] {
+/// The `-`-marked foot-soldier an opponent of `side` may field — that of the
+/// one variant whose foot-soldier double-steps, the chess Pawn: the only
+/// possible *en passant* victim. An ōgi Fu and a xiongqi Soldier are never
+/// one.
+fn victim(side: Side) -> String {
     let opponent = side.flip();
-    [
-        format!("{}:-{}", cased('W', opponent), cased('P', opponent)),
-        format!("{}:-{}", cased('C', opponent), cased('S', opponent)),
-    ]
+    format!("{}:-{}", cased('W', opponent), cased('P', opponent))
 }
 
 fn foot_soldier(dests: &mut Dests, variant: Variant, side: Side, state: State, from: Square) {
     let fwd = forward(side);
-    let Some(step1) = from.offset(0, fwd) else {
-        return; // on the last rank: no forward move (a promoted piece has left)
-    };
-    // Forward step: the Pawn only moves there; the Fu and the Soldier also capture.
-    push(dests, step1, must(&[(step1, "empty")]));
-    if variant != Variant::Chess {
-        push(dests, step1, must(&[(step1, "enemy")]));
-    }
-    // Double step, `+` state only, in the variants that have it: both squares
-    // empty.
-    if state == State::Enhanced && variant.double_steps() {
-        if let Some(step2) = step1.offset(0, fwd) {
-            push(dests, step2, must(&[(step1, "empty"), (step2, "empty")]));
+    if let Some(step1) = from.offset(0, fwd) {
+        // Forward step: the Pawn only moves there; the Fu and the Soldier
+        // also capture.
+        push(dests, step1, must(&[(step1, "empty")]));
+        if variant != Variant::Chess {
+            push(dests, step1, must(&[(step1, "enemy")]));
+        }
+        // Double step, `+` state only, in the variant that has it: both
+        // squares empty.
+        if state == State::Enhanced && variant.double_steps() {
+            if let Some(step2) = step1.offset(0, fwd) {
+                push(dests, step2, must(&[(step1, "empty"), (step2, "empty")]));
+            }
         }
     }
+    // (On its last rank a foot-soldier has no square ahead: a Pawn and a Fu
+    // never stand there, and a Soldier keeps its sideways steps, below.)
     match variant {
         Variant::Chess => {
             // Diagonal capture, and *en passant* onto the skipped square: the
@@ -446,18 +482,17 @@ fn foot_soldier(dests: &mut Dests, variant: Variant, side: Side, state: State, f
                 };
                 push(dests, to, must(&[(to, "enemy")]));
                 if let Some(victim_sq) = to.offset(0, forward(side.flip())) {
-                    for victim in victims(side) {
-                        let mut p = must(&[(to, "empty")]);
-                        p.must.insert(victim_sq.to_string(), victim);
-                        push(dests, to, p);
-                    }
+                    let mut p = must(&[(to, "empty")]);
+                    p.must.insert(victim_sq.to_string(), victim(side));
+                    push(dests, to, p);
                 }
             }
         }
         Variant::Ogi => {}
         Variant::Xiongqi => {
-            // Past the river: a sideways step (move or capture), and *en
-            // passant* sideways onto the skipped square.
+            // Past the river — its last rank included: a sideways step (move
+            // or capture), and *en passant* sideways onto the square a chess
+            // Pawn skipped, the Pawn standing one rank beyond it.
             if crossed_river(side, from) {
                 for df in [-1, 1] {
                     let Some(to) = from.offset(df, 0) else {
@@ -465,11 +500,9 @@ fn foot_soldier(dests: &mut Dests, variant: Variant, side: Side, state: State, f
                     };
                     empty_or_enemy(dests, &[], to);
                     if let Some(victim_sq) = to.offset(0, forward(side.flip())) {
-                        for victim in victims(side) {
-                            let mut p = must(&[(to, "empty")]);
-                            p.must.insert(victim_sq.to_string(), victim);
-                            push(dests, to, p);
-                        }
+                        let mut p = must(&[(to, "empty")]);
+                        p.must.insert(victim_sq.to_string(), victim(side));
+                        push(dests, to, p);
                     }
                 }
             }
@@ -676,22 +709,176 @@ mod tests {
         assert_eq!(g1[0].must["h1"], "W:+R");
         assert_eq!(g1[0].must["f1"], "empty");
         assert!(!doc["W:-K^"]["e1"].contains_key("g1"));
-        let xq = document(Variant::Xiongqi);
-        // The General also captures at Chariot range onto c8; the castling
-        // possibility is the one naming the Chariot's state.
-        assert!(xq["c:g^"]["e8"]["c8"]
-            .iter()
-            .any(|p| p.must.get("a8").is_some_and(|v| v == "c:+r")));
+        // Chess alone castles: no other document has a possibility that names
+        // a piece by its state, and no xiongqi or ōgi King reaches two files.
+        for variant in [Variant::Xiongqi, Variant::Ogi] {
+            let doc = document(variant);
+            let style = style_letter(variant);
+            assert!(!doc[&format!("{style}:K^")]["e1"].contains_key("g1"));
+            assert!(!doc[&format!("{style}:K^")]["e1"].contains_key("c1"));
+        }
     }
 
     #[test]
-    fn en_passant_names_the_victim_classes() {
-        // The foot-soldiers that advance two squares: the chess Pawn and the
-        // xiongqi Soldier. The ōgi Fu does not, and is no victim.
+    fn en_passant_names_the_one_victim_class() {
+        // One foot-soldier advances two squares: the chess Pawn. The ōgi Fu
+        // and the xiongqi Soldier do not, and are no victims.
         let doc = document(Variant::Chess);
         let f6 = &doc["W:P"]["e5"]["f6"];
         let victims: Vec<&String> = f6.iter().filter_map(|p| p.must.get("f5")).collect();
-        assert_eq!(victims, vec!["w:-p", "c:-s"]);
+        assert_eq!(victims, vec!["w:-p"]);
+        // The xiongqi Soldier takes it sideways: onto the skipped square, the
+        // Pawn standing one rank beyond it. A second-seat Soldier on d3 steps
+        // onto e3 and names the Pawn of e4.
+        let doc = document(Variant::Xiongqi);
+        let e3 = &doc["c:s"]["d3"]["e3"];
+        let victims: Vec<&String> = e3.iter().filter_map(|p| p.must.get("e4")).collect();
+        assert_eq!(victims, vec!["W:-P"]);
+        assert_eq!(e3.len(), 3, "empty, enemy, en passant");
+        // No document lists a marked Soldier, as a key or as a condition.
+        for variant in [Variant::Chess, Variant::Ogi, Variant::Xiongqi] {
+            let doc = document(variant);
+            assert!(!doc.contains_key("C:-S") && !doc.contains_key("c:-s"));
+            assert!(!doc.contains_key("C:+S") && !doc.contains_key("c:+s"));
+            for sources in doc.values() {
+                for dests in sources.values() {
+                    for p in dests.values().flatten() {
+                        for value in p.must.values().chain(p.deny.values()) {
+                            assert!(!value.to_ascii_lowercase().ends_with("-s"), "{value}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn xiongqi_keys_are_its_seven_pieces_and_the_king_in_check() {
+        let doc = document(Variant::Xiongqi);
+        let keys: Vec<&str> = doc.keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            vec![
+                "C:-K^", "C:B", "C:C", "C:E", "C:H", "C:K^", "C:R", "C:S", "c:-k^", "c:b", "c:c",
+                "c:e", "c:h", "c:k^", "c:r", "c:s",
+            ]
+        );
+        // Nothing is dropped between two xiongqi players.
+        assert!(doc.values().all(|sources| !sources.contains_key("*")));
+    }
+
+    #[test]
+    fn the_face_is_not_in_the_document() {
+        // The xiongqi King's entries are the chess King's steps, square for
+        // square, castling apart: the face is no movement.
+        let xq = document(Variant::Xiongqi);
+        let chess = document(Variant::Chess);
+        for (xq_key, chess_key) in [("C:K^", "W:-K^"), ("c:-k^", "w:-k^"), ("c:k^", "w:-k^")] {
+            assert_eq!(xq[xq_key], chess[chess_key], "{xq_key}");
+        }
+        assert!(!xq["C:K^"]["e1"].contains_key("e8"));
+    }
+
+    #[test]
+    fn only_the_cannons_capture_denies() {
+        for variant in [Variant::Chess, Variant::Ogi, Variant::Xiongqi] {
+            for (key, sources) in &document(variant) {
+                let is_cannon = key.eq_ignore_ascii_case("c:c");
+                for dests in sources.values() {
+                    for (to, possibilities) in dests {
+                        for p in possibilities {
+                            if p.deny.is_empty() {
+                                continue;
+                            }
+                            assert!(is_cannon, "{key} denies");
+                            // One screen, not empty; the prey an enemy.
+                            assert_eq!(p.deny.len(), 1, "{key}");
+                            assert!(p.deny.values().all(|v| v == "empty"));
+                            assert_eq!(p.must[to], "enemy");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cannon_slides_onto_empty_squares_and_captures_over_one_screen() {
+        let doc = document(Variant::Xiongqi);
+        // b2 → b8, as at the start against chess: one slide, and one capture
+        // per square the screen may stand on (b3 … b7).
+        let b8 = &doc["C:C"]["b2"]["b8"];
+        assert_eq!(b8.len(), 6);
+        let slide = &b8[0];
+        assert!(slide.deny.is_empty());
+        assert_eq!(slide.must.len(), 6);
+        assert!(slide.must.values().all(|v| v == "empty"));
+        for (capture, screen) in b8[1..].iter().zip(["b3", "b4", "b5", "b6", "b7"]) {
+            assert_eq!(capture.deny.len(), 1);
+            assert_eq!(capture.deny[screen], "empty");
+            assert_eq!(capture.must["b8"], "enemy");
+            assert_eq!(capture.must.len(), 5, "four empty squares and the prey");
+            assert!(!capture.must.contains_key(screen));
+        }
+        // An adjacent square is never a capture: no screen fits between.
+        let b3 = &doc["C:C"]["b2"]["b3"];
+        assert_eq!(b3.len(), 1);
+        assert_eq!(b3[0].must["b3"], "empty");
+    }
+
+    #[test]
+    fn horse_and_bear_name_their_leg_and_their_eye() {
+        let doc = document(Variant::Xiongqi);
+        // The Horse b1 → c3 passes b2; → d2 passes c1.
+        for (to, leg) in [("c3", "b2"), ("a3", "b2"), ("d2", "c1")] {
+            let possibilities = &doc["C:H"]["b1"][to];
+            assert_eq!(possibilities.len(), 2, "empty or enemy");
+            for p in possibilities {
+                assert_eq!(p.must[leg], "empty", "b1-{to}");
+                assert_eq!(p.must.len(), 2);
+                assert!(p.deny.is_empty());
+            }
+        }
+        // The Bear c1 → e3 passes d2; → d2 passes nothing; never f4.
+        let bear = &doc["C:B"]["c1"];
+        assert!(bear["e3"].iter().all(|p| p.must["d2"] == "empty"));
+        assert!(bear["d2"].iter().all(|p| p.must.len() == 1));
+        assert!(!bear.contains_key("f4"));
+        assert_eq!(bear.len(), 4, "b2, a3, d2, e3");
+    }
+
+    #[test]
+    fn empress_has_the_bishops_lines_and_the_knights_leaps() {
+        let xq = document(Variant::Xiongqi);
+        let chess = document(Variant::Chess);
+        for from in ["d1", "d4", "a8"] {
+            let mut expected = chess["W:B"][from].clone();
+            for (to, possibilities) in &chess["W:N"][from] {
+                expected.insert(to.clone(), possibilities.clone());
+            }
+            assert_eq!(xq["C:E"][from], expected, "{from}");
+        }
+    }
+
+    #[test]
+    fn soldier_moves_sideways_past_the_river_and_on_its_last_rank() {
+        let doc = document(Variant::Xiongqi);
+        let dests =
+            |key: &str, from: &str| -> Vec<String> { doc[key][from].keys().cloned().collect() };
+        // Before the river: one square forward, to move or to capture; never
+        // two, whatever the rank.
+        assert_eq!(dests("C:S", "e3"), ["e4"]);
+        assert_eq!(dests("C:S", "e4"), ["e5"]);
+        assert_eq!(doc["C:S"]["e3"]["e4"].len(), 2);
+        // Past it: forward and aside.
+        assert_eq!(dests("C:S", "e5"), ["d5", "e6", "f5"]);
+        assert_eq!(dests("c:s", "e4"), ["d4", "e3", "f4"]);
+        // On the last rank: aside only — the Soldier may stand there.
+        assert_eq!(dests("C:S", "e8"), ["d8", "f8"]);
+        assert_eq!(dests("c:s", "a1"), ["b1"]);
+        // A chess Pawn and an ōgi Fu have no entry from their last rank.
+        assert!(!document(Variant::Chess)["W:P"].contains_key("e8"));
+        assert!(!document(Variant::Ogi)["J:F"].contains_key("e8"));
     }
 
     fn piece(token: &str) -> Piece {

@@ -1,9 +1,10 @@
 //! Leapers: pure geometry of pieces that jump to fixed-offset squares, **without
 //! blocking** (they leap over intermediate pieces).
 //!
-//! Used by the Knight (chess, xiongqi), by the ōgi Knight (its two forward
-//! leaps) and by the "knight" component of the Empress (combined with a slider
-//! in the dispatch).
+//! Used by the chess Knight, by the ōgi Knight (its two forward leaps) and by
+//! the "knight" component of the xiongqi Empress (combined with a slider in
+//! the dispatch). The xiongqi Horse lands on the same squares but is blocked
+//! on its leg: it is a lame leaper ([`crate::movement::lame`]).
 //!
 //! Since a leaper cannot be blocked, [`attacks`] is purely geometric: it needs no
 //! occupancy view (only the destination square matters). [`destinations`] needs
