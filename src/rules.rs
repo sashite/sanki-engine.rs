@@ -20,6 +20,15 @@
 //! refused rather than misjudged; and [`initial_position`] assembles the
 //! position a Game Session must prescribe for a pairing from the variants'
 //! initial fragments (*Rule System — Sanki* §Initial position).
+//!
+//! **Standing.** Since ADR-0034 a rule system is published as an executable
+//! module, named by a signed Rule System event: the manifest is no longer
+//! published, and no session names one. What is read of this module today is
+//! the **parameters** it writes — the `variants`, `pairings` and `session`
+//! members, which the reference module reports as `describe.parameters`
+//! (*Kernel — Sanki* Appendix B; *Rule System — Sanki* §The module) — and the
+//! initial positions. [`FORMAT`], the digests and [`verify`] are kept as they
+//! were.
 
 use crate::domain::variant::Variant;
 use crate::ggn;
@@ -33,8 +42,14 @@ use sha2::{Digest, Sha256};
 
 /// The manifest format this module writes.
 pub const FORMAT: &str = "sashite.sanki.rules/1";
-/// The kernel the manifest parameterises — this engine.
-pub const KERNEL_ID: &str = "sashite.sanki.kernel/1";
+/// The kernel the manifest parameterises — this engine: the rules of *Kernel
+/// — Sanki* as revised on 14 and 20 October, 10 and 13 December 2026 (the
+/// four revisions of its Appendix A). A session founded under
+/// `sashite.sanki.kernel/1` keeps
+/// the rules it named — those of the module published under that
+/// identifier, which this engine no longer computes: [`verify`] refuses a
+/// manifest that names it.
+pub const KERNEL_ID: &str = "sashite.sanki.kernel/2";
 /// The slot selection cap `K` (*Move Encoding — Sanki* §Bounding a slot's
 /// candidates), carried by the document so every consumer of a session uses
 /// the same one.
@@ -1049,6 +1064,12 @@ mod tests {
     }
 
     #[test]
+    fn the_document_names_the_kernel_this_engine_implements() {
+        assert_eq!(KERNEL_ID, "sashite.sanki.kernel/2");
+        assert_eq!(document(K, C)["kernel"]["id"], json!(KERNEL_ID));
+    }
+
+    #[test]
     fn verify_refuses_anything_this_engine_does_not_implement() {
         let base = document(K, C);
         let mutate = |f: &dyn Fn(&mut Value)| {
@@ -1062,10 +1083,15 @@ mod tests {
             mutate(&|m| m["format"] = json!("sashite.sanki.rules/2")),
             Err(RulesError::Format)
         );
-        assert_eq!(
-            mutate(&|m| m["kernel"]["id"] = json!("sashite.sanki.kernel/2")),
-            Err(RulesError::Kernel)
-        );
+        // Another kernel: the one before this one, whose sessions keep the
+        // module they named, and one that does not exist yet.
+        for other in ["sashite.sanki.kernel/1", "sashite.sanki.kernel/3"] {
+            assert_eq!(
+                mutate(&|m| m["kernel"]["id"] = json!(other)),
+                Err(RulesError::Kernel),
+                "{other}"
+            );
+        }
         assert_eq!(
             mutate(&|m| m["kernel"]["digest"] = json!("ABC")),
             Err(RulesError::Digest)

@@ -721,6 +721,31 @@ mod tests {
         assert_eq!(stepped.to_feen(), "4k^3/8/8/8/3+sP3/8/8/K^7 / c/W");
     }
 
+    #[test]
+    fn chess_in_the_second_seat_has_its_three_markers_recomposed() {
+        // The double-step marker, the en passant window and the castling
+        // rights are chess's, whichever seat chess holds: a pairing whose
+        // second player alone plays chess is concerned by the three
+        // recompositions (`canonicalize::*::concerns`).
+        // A3 — the Pawn that leaves its home rank loses its `+` (no ōgi
+        // piece takes en passant: no window).
+        let position = pos("4k^3/4+p3/8/8/8/8/8/4K^3 / w/J");
+        let stepped = apply(&position, &mv("[\"e7\",\"e5\",null]")).expect("legal");
+        assert_eq!(stepped.to_feen(), "4k^3/8/8/4p3/8/8/8/4K^3 / J/w");
+        // A4 — the window opens for the Soldier that stands beside the
+        // skipped square, past its river, and closes on the next ply.
+        let position = pos("4k^3/4+p3/3+S4/8/8/8/8/3K^4 / w/C");
+        let stepped = apply(&position, &mv("[\"e7\",\"e5\",null]")).expect("legal");
+        assert_eq!(stepped.to_feen(), "4k^3/8/3+S4/4-p3/8/8/8/3K^4 / C/w");
+        let declined = apply(&stepped, &mv("[\"d1\",\"c1\",null]")).expect("legal");
+        assert_eq!(declined.to_feen(), "4k^3/8/3+S4/4p3/8/8/8/2K^5 / w/C");
+        // A5 — the Bishop that leaves f8 frees the King's transit: the right
+        // the Rook retained (`-r`) is performable again (`+r`).
+        let position = pos("4k^b1-r/8/8/8/8/8/8/4K^3 / w/J");
+        let freed = apply(&position, &mv("[\"f8\",\"e7\",null]")).expect("legal");
+        assert_eq!(freed.to_feen(), "4k^2+r/4b3/8/8/8/8/8/4K^3 / J/w");
+    }
+
     // Ōgi uchifuzume fixture (the kernel's): black King walled in on h8, white
     // Gold g6 and Knight f6, a white Fu in hand. Dropping the Fu on h7 would
     // deliver checkmate — illegal (uchifuzume); on h6 it is a quiet, legal drop.

@@ -33,6 +33,7 @@ use crate::canonicalize::CanonicalizeError;
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
+use crate::domain::variant::VariantAssignment;
 use crate::legality::castling::resolve_castling;
 use crate::movement::kind::Kind;
 use crate::position::{board, Position};
@@ -53,6 +54,15 @@ const HOME_RANK_FIRST: u8 = 0;
 /// Home rank of the second player.
 const HOME_RANK_SECOND: u8 = Square::RANK_COUNT - 1;
 
+/// Whether the recomposition concerns a pairing: one of its two variants
+/// castles. In every other pairing [`recompose`] returns the position as it
+/// is — no token there bears a castling marker, whatever it is written.
+#[inline]
+#[must_use]
+pub const fn concerns(variants: VariantAssignment) -> bool {
+    variants.first.castles() || variants.second.castles()
+}
+
 /// Returns `position` with castling markers recomputed (the variants that
 /// castle):
 /// `+R`/`-R` for a rook-class piece that still holds the right (performable
@@ -64,8 +74,12 @@ const HOME_RANK_SECOND: u8 = Square::RANK_COUNT - 1;
 ///
 /// Both are unreachable on a well-formed Sanki position.
 pub fn recompose(position: &Position, effect: &Effect) -> Result<Position, CanonicalizeError> {
-    let king_moved = king_moved_side(effect);
     let variants = position.variants();
+    // No castling in this pairing: nothing to walk.
+    if !concerns(variants) {
+        return Ok(position.clone());
+    }
+    let king_moved = king_moved_side(effect);
     let mut changes: Vec<(usize, Option<Epin>)> = Vec::new();
 
     for square in Square::all() {

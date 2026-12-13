@@ -6,7 +6,12 @@
 //! the rewriting of its sections: "the actor suffix on an ōgi promotion names
 //! the `+`-marked target", and "the capture suffix of every demoted ōgi
 //! piece" (*Kernel — Sanki* §I.6: a demotion changes the piece's identity,
-//! and PMN writes it).
+//! and PMN writes it). The rows of the pairing ōgi–xiongqi are those of
+//! *Kernel — Sanki* §I.6 — PMN writes the hand token of a turned and of a
+//! returned capture — and, for the drop of the Prisoner, the writing fixed
+//! for `kernel/2` on 13 December 2026: the hand token as held, `F'*e7`. The
+//! text of `kernel/1` knows no derived token in a hand; the revision of the
+//! SEI document is to carry both.
 //!
 //! Every legal move has exactly one PMN string:
 //!

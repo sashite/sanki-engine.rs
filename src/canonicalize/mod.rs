@@ -11,20 +11,40 @@
 //! xiongqi Soldier's possibilities, and so the squares it attacks, are those
 //! of its token — the sideways step is listed under `+S` alone — and the
 //! royal markers, the en passant window and the castling rights all read
-//! attacks. It is skipped in a pairing that has no river
-//! ([`river_marker::concerns`]).
+//! attacks. On the position a ply has produced it is [`check_marker`] that
+//! this decides — the Soldier that crosses its river gives check sideways as
+//! `+S` —: the one Soldier a ply leaves without its marker stands where the
+//! two others do not read it.
 //!
-//! Two more constraints order the four others:
+//! One more precedence carries weight: [`check_marker`] runs **before**
+//! [`castling_rights`]. Castling is listed under the royal's plain key, so
+//! the castling probe refuses a royal written `-K^`
+//! ([`crate::legality::castling`]) — and after apply a King whose check the
+//! ply has just parried still bears that `-`. The threat itself is read on
+//! the relation either way; it is the stale marker that must be gone.
 //!
-//! - [`double_step`] runs before [`en_passant_flag`], stripping the
-//!   mutually-exclusive `+` from the foot soldier that just double-stepped
-//!   before the `-` is considered;
-//! - [`check_marker`] runs before [`castling_rights`]. Castling is listed
-//!   under the royal's plain key, so the castling probe refuses a royal
-//!   written `-K^` ([`crate::legality::castling`]) — and after apply a King
-//!   whose check the ply has just parried still bears that `-`. The threat
-//!   itself is read on the relation either way; it is the stale marker that
-//!   must be gone.
+//! Nothing else in the order matters. [`double_step`] and
+//! [`en_passant_flag`] read no marker that one of the three others has
+//! changed on this ply, and write none that these read. And the two commute:
+//! [`double_step`] stands before [`en_passant_flag`] by convention — the `+`
+//! of the foot-soldier that has just double-stepped is stripped, then its
+//! `-` considered —, and the other way round the `-` is written in place of
+//! the `+`, and a `+` left where no window opens is stripped all the same.
+//! `tests/canonical_order.rs` measures it:
+//! of the 120 orders of the five recompositions, the twenty that keep the two
+//! precedences — the river marker before the royal markers, the royal
+//! markers before the castling rights — give the canonical position on every
+//! ply of random play in the nine seatings, and each of the hundred others
+//! gives another on some ply.
+//!
+//! A recomposition is **skipped** in a pairing it does not concern, where it
+//! would return the position as it is: the river marker without a river
+//! ([`river_marker::concerns`]), the double-step marker and the en passant
+//! window without a foot-soldier that double-steps
+//! ([`double_step::concerns`], [`en_passant_flag::concerns`]), the castling
+//! rights without a variant that castles ([`castling_rights::concerns`]) —
+//! chess alone double-steps and castles, xiongqi alone has a river. The
+//! royal markers concern every pairing.
 
 pub mod castling_rights;
 pub mod check_marker;
@@ -46,19 +66,27 @@ use sashite_qi::Error as QiError;
 /// Forwards any [`CanonicalizeError`] raised by an underlying recomposition;
 /// none occurs on a well-formed Sanki position.
 pub fn canonicalize(position: &Position, effect: &Effect) -> Result<Position, CanonicalizeError> {
-    // A pairing without a river has no river marker to recompose: the
-    // position is read as it came, not copied for nothing.
+    // A recomposition that does not concern the pairing would return the
+    // position as it is: it is not walked, nor copied, for nothing.
+    let variants = position.variants();
     let crossed;
-    let position = if river_marker::concerns(position.variants()) {
+    let position = if river_marker::concerns(variants) {
         crossed = river_marker::recompose(position)?;
         &crossed
     } else {
         position
     };
-    let position = check_marker::recompose(position)?;
-    let position = double_step::recompose(&position)?;
-    let position = en_passant_flag::recompose(&position, effect)?;
-    castling_rights::recompose(&position, effect)
+    let mut position = check_marker::recompose(position)?;
+    if double_step::concerns(variants) {
+        position = double_step::recompose(&position)?;
+    }
+    if en_passant_flag::concerns(variants) {
+        position = en_passant_flag::recompose(&position, effect)?;
+    }
+    if castling_rights::concerns(variants) {
+        position = castling_rights::recompose(&position, effect)?;
+    }
+    Ok(position)
 }
 
 /// Failure of a marker recomposition.
@@ -131,6 +159,26 @@ mod tests {
             to: sq(to),
             placed: piece(placed),
             captured: None,
+        }
+    }
+
+    #[test]
+    fn a_recomposition_concerns_the_pairings_of_its_variant_whichever_its_seat() {
+        use super::{castling_rights, double_step, en_passant_flag, river_marker};
+        use crate::domain::variant::{Variant, VariantAssignment};
+        let all = [Variant::Chess, Variant::Ogi, Variant::Xiongqi];
+        for first in all {
+            for second in all {
+                let variants = VariantAssignment::new(first, second);
+                // Chess alone double-steps and castles; xiongqi alone has a
+                // river.
+                let chess = first == Variant::Chess || second == Variant::Chess;
+                let xiongqi = first == Variant::Xiongqi || second == Variant::Xiongqi;
+                assert_eq!(double_step::concerns(variants), chess, "{variants:?}");
+                assert_eq!(en_passant_flag::concerns(variants), chess, "{variants:?}");
+                assert_eq!(castling_rights::concerns(variants), chess, "{variants:?}");
+                assert_eq!(river_marker::concerns(variants), xiongqi, "{variants:?}");
+            }
         }
     }
 

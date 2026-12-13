@@ -16,8 +16,9 @@
 //! this recomposition also **clears any stale `-`** left by an earlier ply: only
 //! the foot soldier that double-stepped on the ply just played may end up
 //! marked. It therefore depends on that ply's [`Effect`], unlike the purely
-//! positional [`crate::canonicalize::double_step`] (which runs first and strips
-//! the mutually exclusive `+`).
+//! positional [`crate::canonicalize::double_step`] (which runs first, by
+//! convention, and strips the mutually exclusive `+`: the `-` set here
+//! replaces a `+` it would find).
 //!
 //! Note the seam with [`crate::legality::en_passant`]: `en_passant_capture`
 //! gates the *capture* on the victim already carrying `-`. To decide whether to
@@ -36,6 +37,19 @@ use crate::movement::kind::is_foot_soldier;
 use crate::position::{board, Position};
 use sashite_epin::Identifier as Epin;
 
+/// Whether the recomposition concerns a pairing: the foot-soldier of one of
+/// its two variants double-steps, and so may be taken en passant. In every
+/// other pairing [`recompose`] returns the position as it is: no
+/// foot-soldier there bears `-` ([`Kind::bears_diminished`]), and none is a
+/// victim ([`en_passant_capture`]), whatever the ply.
+///
+/// [`Kind::bears_diminished`]: crate::movement::kind::Kind::bears_diminished
+#[inline]
+#[must_use]
+pub const fn concerns(variants: VariantAssignment) -> bool {
+    variants.first.double_steps() || variants.second.double_steps()
+}
+
 /// Returns `position` with the en passant marker recomposed: a fresh `-` set on
 /// the foot soldier that just double-stepped when an en passant capture of it is
 /// legal next ply, and every other (stale) `-` cleared.
@@ -46,8 +60,12 @@ use sashite_epin::Identifier as Epin;
 ///
 /// Both are unreachable on a well-formed Sanki position.
 pub fn recompose(position: &Position, effect: &Effect) -> Result<Position, CanonicalizeError> {
-    // Square (if any) that this ply leaves capturable en passant.
     let variants = position.variants();
+    // No double step in this pairing: no window to open, none to close.
+    if !concerns(variants) {
+        return Ok(position.clone());
+    }
+    // Square (if any) that this ply leaves capturable en passant.
     let flagged = match double_step_info(variants, effect) {
         Some((from, to, placed)) => ep_flag_square(position, from, to, placed),
         None => None,

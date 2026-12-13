@@ -26,14 +26,27 @@
 //!
 //! Ordering note: this runs before [`crate::canonicalize::en_passant_flag`],
 //! which may then set the mutually exclusive `-` marker on a foot soldier that
-//! just double-stepped.
+//! just double-stepped. The order of the two is a convention: the `-` replaces
+//! the `+` it finds, and a `+` left where no window opens is stripped here
+//! all the same ([`crate::canonicalize`]).
 
 use crate::canonicalize::CanonicalizeError;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
+use crate::domain::variant::VariantAssignment;
 use crate::movement::kind::is_foot_soldier;
 use crate::position::{board, Position};
 use sashite_epin::Identifier as Epin;
+
+/// Whether the recomposition concerns a pairing: the foot-soldier of one of
+/// its two variants double-steps. In every other pairing [`recompose`]
+/// returns the position as it is — no token there bears a double-step
+/// marker, whatever it is written.
+#[inline]
+#[must_use]
+pub const fn concerns(variants: VariantAssignment) -> bool {
+    variants.first.double_steps() || variants.second.double_steps()
+}
 
 /// Home rank of the first player's foot soldiers (rank 2).
 const HOME_RANK_FIRST: u8 = 1;
@@ -50,6 +63,10 @@ const HOME_RANK_SECOND: u8 = Square::RANK_COUNT - 2;
 /// Both are unreachable on a well-formed Sanki position.
 pub fn recompose(position: &Position) -> Result<Position, CanonicalizeError> {
     let variants = position.variants();
+    // No double step in this pairing: nothing to walk.
+    if !concerns(variants) {
+        return Ok(position.clone());
+    }
     let mut changes: Vec<(usize, Option<Epin>)> = Vec::new();
 
     for square in Square::all() {

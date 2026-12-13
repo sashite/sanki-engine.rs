@@ -6,15 +6,87 @@ crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Towards `sashite.sanki.kernel/2` (*Kernel — Sanki*, revisions of 10 and 13
-December 2026), one step at a time. The engine is **in transit** until the
-last one:
-`rules::KERNEL_ID` still reads `sashite.sanki.kernel/1` while the ōgi, the
-xiongqi and the ōgi–xiongqi pairing below — the Prisoner, the Cannon that
-changes camp — are already those of `kernel/2`. In this state it implements
-neither kernel, and `rules::verify` refuses the manifest published for
-`kernel/1` (the GGN digests and the parameters differ): it is not to be
-released.
+`sashite.sanki.kernel/2` (*Kernel — Sanki*, revisions of 14 and 20 October,
+10 and 13 December 2026), built one step at a time. Since step 5 the engine
+**implements that kernel and says so** (`rules::KERNEL_ID`): its rules, its
+GGN tables and its parameters are those of the text. It is not released yet:
+the corpus it vendors is its own, ahead of the shared one, which still pins
+`kernel/1`, the deployed module (step 6); and the session crate and the ABI
+crate are still built to the engine of `kernel/1` (step 7).
+
+### Step 5 — the identifier, and the order of the recompositions
+
+#### Changed
+
+- **Breaking — `rules::KERNEL_ID` is `sashite.sanki.kernel/2`.** The document
+  `rules::document` writes names it, and `rules::verify` accepts no other: a
+  manifest that names `sashite.sanki.kernel/1` is refused
+  (`RulesError::Kernel`) — the sessions founded under that kernel keep the
+  module they named, which this engine no longer computes. The parameters of
+  Appendix B were completed step by step (`face`, `promotion.kind`,
+  `foot_soldier.letter` and `.river`, `capture.turned` and `.returned`, the
+  Prisoner among xiongqi's `pieces`, `pairings.<p>.initial` and `.zone`); none
+  changes here.
+- **A recomposition is skipped in a pairing it does not concern**
+  (`canonicalize::canonicalize`): the double-step marker and the en passant
+  window without a foot-soldier that double-steps, the castling rights
+  without a variant that castles — chess alone does either —, as the river
+  marker already was without a river. `double_step::concerns`,
+  `en_passant_flag::concerns` and `castling_rights::concerns` say which; each
+  `recompose` returns the position as it is where it does not concern the
+  pairing, which is what it computed before, token by token: a token bears a
+  double-step, an en passant or a castling marker only in the variant whose
+  table lists it (`Kind::of_piece`). **No position changes**: the engine of
+  step 4 and this one give the same statuses, legal moves, positions and
+  irreversible bits, byte for byte, on random games of the nine seatings and
+  on positions whose state markers are rewritten at random. Instructions
+  counted on a perft from the initial position (callgrind, depth 3): ōgi
+  −22 %, xiongqi −18 %, ōgi against xiongqi −19 % and −20 %; chess and its
+  pairings +0.2 %.
+
+#### Added
+
+- `tests/canonical_order.rs` — **the order of the five recompositions,
+  measured** (*Kernel — Sanki* §I.7). Each ply of random play in the nine
+  seatings is recomposed under all 120 orders of the five. Two precedences
+  carry weight, and no other: the river marker before the royal markers
+  (a Soldier's attacks are those of its token), and the royal markers before
+  the castling rights (castling is listed under the bare royal, and a King
+  whose check a ply has just parried still bears its `-`). The twenty orders
+  that keep both give the canonical position on every ply; each precedence
+  is shown necessary on a position written for it — the sixty orders that
+  break it, and no other, give another position there — and, in the
+  `#[ignore]`d run, about a hundred thousand plies, by random play itself,
+  where each of the hundred other orders gives another position on some
+  ply. The double-step marker and the en passant window commute, where a
+  window opens as where none does.
+- `rules::tests::the_document_names_the_kernel_this_engine_implements`.
+- **Chess in the second seat of a mixed pairing**: its three markers
+  recomposed against an ōgi and against a xiongqi first player
+  (`engine::tests::chess_in_the_second_seat_has_its_three_markers_recomposed`),
+  and the pairings each recomposition concerns, seat by seat
+  (`canonicalize::tests::a_recomposition_concerns_the_pairings_of_its_variant_whichever_its_seat`).
+  Nothing in the suite read a result of the double-step marker, of the en
+  passant window or of the castling rights there: a recomposition that
+  concerned the first seat alone passed every test, the vendored corpus
+  included.
+
+#### Notes
+
+- **The order of A3 and A4 is a convention.** `canonicalize`'s documentation
+  gave "the double-step marker before the en passant window" as a
+  constraint; it is none — the result is the same the other way round —, and
+  the documentation now says which two precedences are.
+- **The drop of the Prisoner is written `F'*e7`** in PMN: the reading step 4
+  took is the writing fixed for `kernel/2` (13 December 2026), which the
+  revision of *SEI Rules Document — Sanki* is to carry.
+- `rules::FORMAT`, `rules::manifest` and `rules::verify` are those of the
+  content-addressed manifest, which ADR-0034 retired from publication: a
+  rule system is a module, and what remains read of this document is the
+  shape `describe.parameters` reports (*Rule System — Sanki* §The module).
+  They are left as they are, for the step that rebuilds the ABI crate to
+  decide; the module's documentation, which still had a session name the
+  manifest, now says where it stands.
 
 ### Step 4 — the pairing ōgi–xiongqi
 
