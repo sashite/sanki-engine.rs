@@ -153,7 +153,7 @@ mod tests {
             (CHESS, "+P", "e2", "e4"),
             (OGI, "f", "e6", "e5"),
             (XIONGQI, "S", "e3", "e4"),
-            (XIONGQI, "s", "e4", "e3"),
+            (XIONGQI, "+s", "e4", "e3"),
         ] {
             assert!(
                 clock_resets(variants, mv(token, from, to), false),
@@ -190,11 +190,11 @@ mod tests {
         // like any other reversible move — past the river and on the last
         // rank alike.
         for (token, from, to) in [
-            ("S", "e5", "d5"),
-            ("S", "e5", "f5"),
-            ("S", "e8", "d8"),
-            ("s", "e4", "f4"),
-            ("s", "a1", "b1"),
+            ("+S", "e5", "d5"),
+            ("+S", "e5", "f5"),
+            ("+S", "e8", "d8"),
+            ("+s", "e4", "f4"),
+            ("+s", "a1", "b1"),
         ] {
             assert!(
                 !clock_resets(XIONGQI, mv(token, from, to), false),
@@ -205,20 +205,39 @@ mod tests {
         // Whoever the opponent is.
         for other in [Variant::Chess, Variant::Ogi] {
             let pairing = VariantAssignment::new(Variant::Xiongqi, other);
-            assert!(!clock_resets(pairing, mv("S", "e5", "d5"), false));
+            assert!(!clock_resets(pairing, mv("+S", "e5", "d5"), false));
         }
+    }
+
+    #[test]
+    fn a_soldier_past_its_river_is_a_foot_soldier_still() {
+        // `+S` is a marker of position, not a promotion (*Kernel — Sanki*
+        // §I.8): the forward move of the Soldier past its river resets the
+        // counter as the one before it does.
+        assert!(clock_resets(XIONGQI, mv("+S", "e5", "e6"), false));
+        assert!(clock_resets(XIONGQI, mv("+s", "e4", "e3"), false));
+        assert_eq!(advanced_clock(XIONGQI, 42, mv("+S", "e6", "e7"), false), 0);
+        // The ply that crosses: the mover is read on the source position.
+        assert!(clock_resets(XIONGQI, mv("S", "e4", "e5"), false));
+        // Where the `+` is the promotion it makes another piece: `+S` is the
+        // Promoted Silver in an ōgi camp, the Soldier in the xiongqi camp
+        // opposite; and `+P` is a Pawn.
+        let mixed = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+        assert!(!clock_resets(mixed, mv("+S", "e5", "e6"), false));
+        assert!(clock_resets(mixed, mv("+s", "e4", "e3"), false));
+        assert!(clock_resets(CHESS, mv("+P", "e2", "e4"), false));
     }
 
     #[test]
     fn a_sideways_capture_or_promotion_resets() {
         // The capture aside — en passant on a chess Pawn among them.
-        assert!(clock_resets(XIONGQI, mv("S", "e5", "d5"), true));
+        assert!(clock_resets(XIONGQI, mv("+S", "e5", "d5"), true));
         // The promotion taken by a step along the last rank.
-        assert!(clock_resets(XIONGQI, promotion("S", "e8", "d8"), false));
-        assert!(clock_resets(XIONGQI, promotion("s", "e1", "f1"), false));
+        assert!(clock_resets(XIONGQI, promotion("+S", "e8", "d8"), false));
+        assert!(clock_resets(XIONGQI, promotion("+s", "e1", "f1"), false));
         // The forward move onto the last rank, promoting or declining.
-        assert!(clock_resets(XIONGQI, promotion("S", "e7", "e8"), false));
-        assert!(clock_resets(XIONGQI, mv("S", "e7", "e8"), false));
+        assert!(clock_resets(XIONGQI, promotion("+S", "e7", "e8"), false));
+        assert!(clock_resets(XIONGQI, mv("+S", "e7", "e8"), false));
     }
 
     #[test]

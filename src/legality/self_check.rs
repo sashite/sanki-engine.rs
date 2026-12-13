@@ -12,6 +12,16 @@
 //! The module is **decoupled from `Position` and `Qi`**: it resolves the move
 //! into a minimal board effect, applied on the fly over the `piece_at` closure,
 //! without materializing the next position.
+//!
+//! The board it reads is therefore the one **before the markers are
+//! recomposed**, where the kernel phrases royal safety on the canonical
+//! position (§I.4, condition 3). The two agree. A recomposition rewrites the
+//! state of tokens and nothing else, and the threat on the mover's royal is
+//! read on the **opponent's** tokens alone: none of them moved, so each
+//! opposing Soldier stands on the rank its marker says — its sideways attack
+//! is read on a `+S` that is current — and a King has the face under any
+//! state. The only stale tokens are the mover's own, which threaten nothing
+//! of its own side.
 
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;

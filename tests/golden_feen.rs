@@ -39,13 +39,14 @@ const OGI_START: &str = "lnsgk^snl/1r4b1/ffffffff/8/8/FFFFFFFF/1B4R1/LNSGK^SNL /
 
 /// Xiongqi (8×8 xiangqi): sixteen pieces a side on three ranks — Chariots,
 /// Horses, Bears, the Empress and the royal King; two Cannons on the open b-
-/// and g-files; six Soldiers — and no marker: xiongqi has neither castling
-/// nor double step (`rules-of-xiongqi.md` § Initial Setup).
+/// and g-files; six Soldiers — and no marker at the start: xiongqi has
+/// neither castling nor double step, its Soldiers stand before their river,
+/// and no royal is in check or faced (`rules-of-xiongqi.md` § Initial Setup).
 const XIONGQI_START: &str = "rhbek^bhr/1c4c1/s1ssss1s/8/8/S1SSSS1S/1C4C1/RHBEK^BHR / C/c";
 
 /// Chess against xiongqi, and xiongqi against chess: three empty ranks between
 /// the armies; the chess tokens carry their markers, the xiongqi tokens none
-/// (`interactions-chess-xiongqi.md` § Initial Positions).
+/// yet (`interactions-chess-xiongqi.md` § Initial Positions).
 const CHESS_XIONGQI_START: &str =
     "rhbek^bhr/1c4c1/s1ssss1s/8/8/8/+P+P+P+P+P+P+P+P/-RNBQK^BN-R / W/c";
 const XIONGQI_CHESS_START: &str =
@@ -165,22 +166,76 @@ fn marker_canonicalization_after_a_move() {
             "1k^6/8/8/8/8/8/4K^3/R6R / c/C",
         ),
         (
-            "a xiongqi Soldier leaving its starting rank had no marker to lose",
+            "a xiongqi Soldier before its river bears no marker",
             XIONGQI_START,
             "[\"e3\",\"e4\",null]",
             "rhbek^bhr/1c4c1/s1ssss1s/8/4S3/S1SS1S1S/1C4C1/RHBEK^BHR / c/C",
         ),
         (
-            "a Soldier that declines its promotion stands bare on the last rank",
-            "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
-            "[\"d7\",\"d8\",null]",
-            "3S4/8/7k^/8/8/8/8/4K^3 / c/C",
+            "river marker set on the ply that crosses the river",
+            "7k^/8/8/8/3S4/8/8/4K^3 / C/c",
+            "[\"d4\",\"d5\",null]",
+            "7k^/8/8/3+S4/8/8/8/4K^3 / c/C",
         ),
         (
-            "check marker set by the face of the xiongqi King",
+            "river marker set for the second seat on rank 4",
+            "4k^3/8/8/3s4/8/8/8/7K^ / c/C",
+            "[\"d5\",\"d4\",null]",
+            "4k^3/8/8/8/3+s4/8/8/7K^ / C/c",
+        ),
+        (
+            "river marker recomposed before the check it gives",
+            "8/8/8/2k^5/3S4/8/8/4K^3 / C/c",
+            "[\"d4\",\"d5\",null]",
+            "8/8/8/2-k^+S4/8/8/8/4K^3 / c/C",
+        ),
+        (
+            "river marker stripped in hand",
+            "7k^/8/8/8/R2+s4/8/8/4K^3 / C/c",
+            "[\"a4\",\"d4\",null]",
+            "7k^/8/8/8/3R4/8/8/4K^3 s/ c/C",
+        ),
+        (
+            "a Soldier that declines its promotion stands on the last rank as it came, `+S`",
+            "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
+            "[\"d7\",\"d8\",null]",
+            "3+S4/8/7k^/8/8/8/8/4K^3 / c/C",
+        ),
+        (
+            "both royal markers set by the face of the xiongqi King: `+` giving, `-` receiving",
             "3k^4/8/8/8/8/P7/8/4K^3 / c/W",
             "[\"d8\",\"e8\",null]",
-            "4k^3/8/8/8/8/P7/8/4-K^3 / W/c",
+            "4+k^3/8/8/8/8/P7/8/4-K^3 / W/c",
+        ),
+        (
+            "royal markers cleared when the face is parried",
+            "4+k^3/8/8/R7/8/8/8/4-K^3 / W/c",
+            "[\"a5\",\"e5\",null]",
+            "4-k^3/8/8/4R3/8/8/8/4K^3 / c/W",
+        ),
+        (
+            "against ōgi: the xiongqi King that steps onto the open file bears `+`, the ōgi King `-`",
+            "3k^4/8/8/8/8/F7/8/4K^3 / c/J",
+            "[\"d8\",\"e8\",null]",
+            "4+k^3/8/8/8/8/F7/8/4-K^3 / J/c",
+        ),
+        (
+            "against ōgi: a Fu dropped on the line closes the face, and both markers go",
+            "4+k^3/8/8/8/8/8/8/4-K^3 F/ J/c",
+            "[null,\"e4\",\"fu\"]",
+            "4k^3/8/8/8/4F3/8/8/4K^3 / c/J",
+        ),
+        (
+            "against ōgi: a Soldier taken past its river is a Fu in hand, like any other",
+            "4k^3/8/8/8/3+s4/3F4/8/K^7 / J/c",
+            "[\"d3\",\"d4\",null]",
+            "4k^3/8/8/8/3F4/8/8/K^7 F/ c/J",
+        ),
+        (
+            "against ōgi: the Soldier that takes a Promoted Silver `+S` crosses, `+s`, and holds an inert `S`",
+            "4k^3/8/8/3s4/3+S4/8/8/K^7 / c/J",
+            "[\"d5\",\"d4\",null]",
+            "4k^3/8/8/8/3+s4/8/8/K^7 /S J/c",
         ),
         (
             "castling right blocked by the face on the King's landing square",
@@ -190,9 +245,9 @@ fn marker_canonicalization_after_a_move() {
         ),
         (
             "en passant marker set for a xiongqi Soldier beside the skipped square",
-            "4k^3/8/8/8/8/3s4/4+P3/K^7 / W/c",
+            "4k^3/8/8/8/8/3+s4/4+P3/K^7 / W/c",
             "[\"e2\",\"e4\",null]",
-            "4k^3/8/8/8/4-P3/3s4/8/K^7 / c/W",
+            "4k^3/8/8/8/4-P3/3+s4/8/K^7 / c/W",
         ),
     ];
 
@@ -209,11 +264,14 @@ fn marker_canonicalization_after_a_move() {
 fn markers_preserved_by_the_round_trip() {
     // Each canonical FEEN carrying a marker survives `parse -> to_feen`.
     for feen in [
-        "-k^7/R7/8/8/8/8/8/7K^ / w/W",    // check: -k^
-        "4k^3/8/8/8/p-P6/8/8/4K^3 / w/W", // en passant: -P
-        "4k^3/8/8/8/8/8/4K^3/R6R / w/W",  // castling rights lost: R
-        "4k^3/8/3+S4/8/8/8/8/4K^3 / j/J", // ōgi promotion: +S
-        "4k^3/8/8/8/8/8/4K^3/7+R / j/J",  // ōgi Dragon: +R
+        "-k^7/R7/8/8/8/8/8/7K^ / w/W",      // check: -k^
+        "4k^3/8/8/8/p-P6/8/8/4K^3 / w/W",   // en passant: -P
+        "4k^3/8/8/8/8/8/4K^3/R6R / w/W",    // castling rights lost: R
+        "4k^3/8/3+S4/8/8/8/8/4K^3 / j/J",   // ōgi promotion: +S
+        "4k^3/8/8/8/8/8/4K^3/7+R / j/J",    // ōgi Dragon: +R
+        "7k^/8/8/3+S4/8/8/8/4K^3 / c/C",    // xiongqi Soldier past its river: +S
+        "4+k^3/8/8/8/8/P7/8/4-K^3 / W/c",   // the face: +k^ giving, -K^ receiving
+        "4k^3/8/8/3+S4/3+s4/8/8/K^7 / J/c", // a Promoted Silver and a crossed Soldier
     ] {
         let position = Position::parse(feen).expect("valid FEEN");
         assert_eq!(position.to_feen(), feen);

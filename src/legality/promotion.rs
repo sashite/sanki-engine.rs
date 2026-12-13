@@ -312,11 +312,11 @@ mod tests {
     fn xiongqi_soldier_promotes_to_one_of_four_pieces_in_its_own_case() {
         for (name, letter) in XIONGQI_TARGETS {
             let got =
-                resolve_promotion(XIONGQI, piece("S"), sq("d7"), sq("d8"), Some(&actor(name)))
+                resolve_promotion(XIONGQI, piece("+S"), sq("d7"), sq("d8"), Some(&actor(name)))
                     .expect("legal");
             assert_eq!(token_of(got), letter, "{name}");
             let got =
-                resolve_promotion(XIONGQI, piece("s"), sq("d2"), sq("d1"), Some(&actor(name)))
+                resolve_promotion(XIONGQI, piece("+s"), sq("d2"), sq("d1"), Some(&actor(name)))
                     .expect("legal");
             assert_eq!(token_of(got), letter.to_lowercase(), "{name}");
         }
@@ -327,11 +327,11 @@ mod tests {
         // No actor on the move that reaches the last rank: the Soldier stays
         // a Soldier — where the chess Pawn must name a target.
         assert_eq!(
-            resolve_promotion(XIONGQI, piece("S"), sq("d7"), sq("d8"), None),
+            resolve_promotion(XIONGQI, piece("+S"), sq("d7"), sq("d8"), None),
             Ok(None)
         );
         assert_eq!(
-            resolve_promotion(XIONGQI, piece("s"), sq("d2"), sq("d1"), None),
+            resolve_promotion(XIONGQI, piece("+s"), sq("d2"), sq("d1"), None),
             Ok(None)
         );
         assert_eq!(
@@ -346,13 +346,13 @@ mod tests {
         // each such move is again an occasion to promote or to decline.
         for (from, to) in [("d8", "e8"), ("d8", "c8"), ("a8", "b8")] {
             assert_eq!(
-                resolve_promotion(XIONGQI, piece("S"), sq(from), sq(to), None),
+                resolve_promotion(XIONGQI, piece("+S"), sq(from), sq(to), None),
                 Ok(None),
                 "{from}-{to} declined"
             );
             for (name, letter) in XIONGQI_TARGETS {
                 let got =
-                    resolve_promotion(XIONGQI, piece("S"), sq(from), sq(to), Some(&actor(name)))
+                    resolve_promotion(XIONGQI, piece("+S"), sq(from), sq(to), Some(&actor(name)))
                         .expect("legal");
                 assert_eq!(token_of(got), letter, "{from}-{to} {name}");
             }
@@ -360,7 +360,7 @@ mod tests {
         // The second player's last rank is rank 1.
         let got = resolve_promotion(
             XIONGQI,
-            piece("s"),
+            piece("+s"),
             sq("d1"),
             sq("e1"),
             Some(&actor("horse")),
@@ -376,7 +376,7 @@ mod tests {
         ] {
             for (from, to) in [("d7", "d8"), ("d8", "e8")] {
                 assert_eq!(
-                    resolve_promotion(XIONGQI, piece("S"), sq(from), sq(to), Some(&actor(name))),
+                    resolve_promotion(XIONGQI, piece("+S"), sq(from), sq(to), Some(&actor(name))),
                     Err(PromotionError::InvalidTarget),
                     "{name} {from}-{to}"
                 );
@@ -388,15 +388,21 @@ mod tests {
     fn xiongqi_no_promotion_off_the_last_rank() {
         // A forward move short of the last rank, a sideways step past the
         // river: no promotion, and an actor is refused.
-        for (from, to) in [("d6", "d7"), ("d7", "e7"), ("d5", "c5"), ("d3", "d4")] {
+        for (token, from, to) in [
+            ("+S", "d6", "d7"),
+            ("+S", "d7", "e7"),
+            ("+S", "d5", "c5"),
+            ("S", "d3", "d4"),
+            ("S", "d4", "d5"),
+        ] {
             assert_eq!(
-                resolve_promotion(XIONGQI, piece("S"), sq(from), sq(to), None),
+                resolve_promotion(XIONGQI, piece(token), sq(from), sq(to), None),
                 Ok(None)
             );
             assert_eq!(
                 resolve_promotion(
                     XIONGQI,
-                    piece("S"),
+                    piece(token),
                     sq(from),
                     sq(to),
                     Some(&actor("empress"))
@@ -417,6 +423,47 @@ mod tests {
                 Some(&actor("empress"))
             ),
             Err(PromotionError::UnexpectedActor)
+        );
+    }
+
+    #[test]
+    fn the_river_marker_is_not_the_promotion_and_the_target_bears_none() {
+        // The Soldier that promotes is the Soldier past its river, `+S`
+        // (*Kernel — Sanki* §I.4): the `+` is no promoted form, a `+S` is
+        // promoted like any Soldier, and what it becomes is a bare letter.
+        // The rule reads the Soldier, whatever its marker.
+        for token in ["+S", "S"] {
+            for (name, letter) in XIONGQI_TARGETS {
+                let got = resolve_promotion(
+                    XIONGQI,
+                    piece(token),
+                    sq("d7"),
+                    sq("d8"),
+                    Some(&actor(name)),
+                )
+                .expect("legal")
+                .expect("promoted");
+                assert_eq!(got.to_string(), letter, "{token} {name}");
+                assert!(!got.is_enhanced() && !got.is_diminished());
+            }
+            // Declined, the Soldier is kept as it is: the caller places the
+            // mover.
+            assert_eq!(
+                resolve_promotion(XIONGQI, piece(token), sq("d7"), sq("d8"), None),
+                Ok(None)
+            );
+        }
+        // No `+` is ever the name of a xiongqi promotion: the ōgi actor of
+        // the letter's promoted form is no target.
+        assert_eq!(
+            resolve_promotion(
+                XIONGQI,
+                piece("+S"),
+                sq("d7"),
+                sq("d8"),
+                Some(&actor("promotedsilver"))
+            ),
+            Err(PromotionError::InvalidTarget)
         );
     }
 
@@ -460,9 +507,21 @@ mod tests {
             ),
             Err(PromotionError::InvalidTarget)
         );
+        // `+S` there is the Promoted Silver, which promotes no more; `+s`
+        // opposite, the Soldier past its river, which may.
+        assert_eq!(
+            resolve_promotion(
+                pairing,
+                piece("+S"),
+                sq("d7"),
+                sq("d8"),
+                Some(&actor("promotedsilver"))
+            ),
+            Err(PromotionError::UnexpectedActor)
+        );
         let got = resolve_promotion(
             pairing,
-            piece("s"),
+            piece("+s"),
             sq("d2"),
             sq("d1"),
             Some(&actor("empress")),

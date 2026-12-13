@@ -83,8 +83,10 @@ impl Kind {
     ///
     /// The whole token is read, its markers included: the state `+` is part of
     /// what the piece is (`+R` is a Rook holding its castling right in a chess
-    /// camp, a Dragon in an ōgi camp, and `+Q` is nothing), and so are the
-    /// terminal marker and the state `-` ([`bears_diminished`](Self::bears_diminished)).
+    /// camp, a Dragon in an ōgi camp, and `+Q` is nothing; `+S` is a Promoted
+    /// Silver in an ōgi camp, a Soldier past its river in a xiongqi one), and
+    /// so are the terminal marker and the state `-`
+    /// ([`bears_diminished`](Self::bears_diminished)).
     #[inline]
     #[must_use]
     pub fn of_piece(piece: Piece, variants: VariantAssignment) -> Option<Self> {
@@ -146,7 +148,8 @@ impl Kind {
     /// The state `+` means what the variant makes it mean: in chess a
     /// transient right of the same piece (a Rook's castling, a foot-soldier's
     /// double step); in ōgi the **promotion**, which makes another piece; in
-    /// xiongqi nothing — no xiongqi token bears it.
+    /// xiongqi a marker of position on the same piece — the Soldier past its
+    /// river (`+S`), the King that faces the enemy royal (`+K^`).
     #[inline]
     #[must_use]
     pub const fn of(variant: Variant, letter: char, enhanced: bool) -> Option<Self> {
@@ -171,13 +174,13 @@ impl Kind {
             (Variant::Ogi, 'B', true) => Some(Self::Horse),
             (Variant::Ogi, 'R', true) => Some(Self::Dragon),
 
-            (Variant::Xiongqi, 'K', false) => Some(Self::King),
+            (Variant::Xiongqi, 'K', _) => Some(Self::King),
             (Variant::Xiongqi, 'E', false) => Some(Self::Empress),
             (Variant::Xiongqi, 'R', false) => Some(Self::Rook),
             (Variant::Xiongqi, 'B', false) => Some(Self::Bear),
             (Variant::Xiongqi, 'H', false) => Some(Self::XiongqiHorse),
             (Variant::Xiongqi, 'C', false) => Some(Self::Cannon),
-            (Variant::Xiongqi, 'S', false) => Some(Self::FootSoldier),
+            (Variant::Xiongqi, 'S', _) => Some(Self::FootSoldier),
 
             _ => None,
         }
@@ -187,7 +190,9 @@ impl Kind {
 /// Whether `piece` is an **unpromoted foot-soldier** in the pairing — a Pawn,
 /// a Fu or a Soldier by what the tables say it is ([`Kind::of_piece`]), never
 /// by its letter: an ōgi Silver is written `S` like a xiongqi Soldier, and a
-/// Tokin `+F` is no Fu.
+/// Tokin `+F` is no Fu. *Unpromoted* is read in the variant (*Kernel — Sanki*
+/// §I.8): the `+` of a chess Pawn and that of a xiongqi Soldier are markers
+/// of state, and `+P` and `+S` are foot-soldiers.
 #[inline]
 #[must_use]
 pub fn is_foot_soldier(piece: Piece, variants: VariantAssignment) -> bool {
@@ -239,13 +244,23 @@ mod tests {
         // the letter `G` is the ōgi Gold General's alone.
         assert_eq!(Kind::of(Variant::Xiongqi, 'G', false), None);
         assert_eq!(Kind::of(Variant::Chess, 'G', false), None);
-        // A royal never bears the state `+`, and no other kind is royal.
+        // A royal bears the state `+` in the variant that gives its royal
+        // the face — the xiongqi King that gives that check —, in no other;
+        // and no other kind is royal.
         for variant in VARIANTS {
-            assert_eq!(Kind::of(variant, 'K', true), None, "{variant:?}");
+            assert_eq!(
+                Kind::of(variant, 'K', true),
+                (!variant.face().is_empty()).then_some(Kind::King),
+                "{variant:?}"
+            );
             for letter in 'A'..='Z' {
                 for enhanced in [false, true] {
                     let royal = Kind::of(variant, letter, enhanced).is_some_and(Kind::is_royal);
-                    assert_eq!(royal, letter == 'K' && !enhanced, "{variant:?} {letter}");
+                    assert_eq!(
+                        royal,
+                        letter == 'K' && (!enhanced || variant == Variant::Xiongqi),
+                        "{variant:?} {letter}"
+                    );
                 }
             }
         }
@@ -311,11 +326,27 @@ mod tests {
         for letter in ['Q', 'B', 'N'] {
             assert_eq!(Kind::of(Variant::Chess, letter, true), None, "{letter}");
         }
-        // Xiongqi: nothing — the Chariot does not castle, the Soldier does
-        // not double-step, and a promotion changes the letter.
+        // Xiongqi: a marker of position, on the Soldier — past its river —
+        // and on the King — giving the check of the face —, the same piece
+        // either way; on no other piece: the Chariot does not castle, and a
+        // promotion changes the letter.
         for letter in 'A'..='Z' {
-            assert_eq!(Kind::of(Variant::Xiongqi, letter, true), None, "{letter}");
+            let expected = match letter {
+                'S' => Some(Kind::FootSoldier),
+                'K' => Some(Kind::King),
+                _ => None,
+            };
+            assert_eq!(
+                Kind::of(Variant::Xiongqi, letter, true),
+                expected,
+                "{letter}"
+            );
+            if expected.is_some() {
+                assert_eq!(Kind::of(Variant::Xiongqi, letter, false), expected);
+            }
         }
+        assert!(Variant::Xiongqi.crosses_river());
+        assert!(!Variant::Chess.crosses_river() && !Variant::Ogi.crosses_river());
         // Ōgi: the promotion — another piece.
         for letter in ['F', 'S', 'N', 'L'] {
             assert_eq!(Kind::of(Variant::Ogi, letter, true), Some(Kind::Gold));
@@ -436,24 +467,28 @@ mod tests {
         }
         assert_eq!(Kind::of_piece(piece("-K^"), ogi), Some(Kind::King));
         assert_eq!(Kind::of_piece(piece("+F"), ogi), Some(Kind::Gold));
-        // Xiongqi: no marker at all but its King's `-` (and the `^` it is
-        // never without).
+        // Xiongqi: no marker but its King's `-` and `+` (and the `^` it is
+        // never without) and its Soldier's `+`.
         let xiongqi = VariantAssignment::mirror(Variant::Xiongqi);
         for token in [
-            "+R", "-R", "+S", "-S", "-s", "+C", "-H", "+B", "-E", "K", "+K^", "G^", "g^", "C^",
-            "N", "n",
+            "+R", "-R", "-S", "-s", "+C", "-H", "+B", "-E", "+E", "K", "+K", "-K", "S^", "+S^",
+            "G^", "g^", "C^", "N", "n",
         ] {
             assert_eq!(Kind::of_piece(piece(token), xiongqi), None, "{token}");
         }
         for (token, kind) in [
             ("K^", Kind::King),
             ("-k^", Kind::King),
+            ("+K^", Kind::King),
+            ("+k^", Kind::King),
             ("R", Kind::Rook),
             ("c", Kind::Cannon),
             ("H", Kind::XiongqiHorse),
             ("b", Kind::Bear),
             ("E", Kind::Empress),
             ("s", Kind::FootSoldier),
+            ("+S", Kind::FootSoldier),
+            ("+s", Kind::FootSoldier),
         ] {
             assert_eq!(Kind::of_piece(piece(token), xiongqi), Some(kind), "{token}");
         }
@@ -465,8 +500,10 @@ mod tests {
         // `S`: a Silver in the ōgi camp, a Soldier in the xiongqi camp.
         assert!(!is_foot_soldier(piece("S"), pairing));
         assert!(is_foot_soldier(piece("s"), pairing));
-        // A Soldier bears no marker: `+s` and `-s` are no piece.
-        assert!(!is_foot_soldier(piece("+s"), pairing));
+        // `+s` is the Soldier past its river, a foot-soldier still; `+S`, in
+        // the ōgi camp, the Promoted Silver. `-s` is no piece.
+        assert!(is_foot_soldier(piece("+s"), pairing));
+        assert!(!is_foot_soldier(piece("+S"), pairing));
         assert!(!is_foot_soldier(piece("-s"), pairing));
         // `F`: a Fu; `+F`: a Tokin, which is none.
         assert!(is_foot_soldier(piece("F"), pairing));

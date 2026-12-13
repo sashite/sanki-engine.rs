@@ -17,7 +17,11 @@
 //! (keyed on the rook's `+` state and the royal's non-check state) for the
 //! variants that have them; for ōgi, whose `+` state is the promotion, the
 //! geometry of each promoted form under its `+`-marked key, and the squares
-//! each piece in hand may be dropped on; for xiongqi, the Cannon's capture
+//! each piece in hand may be dropped on; for xiongqi, whose `+` state is a
+//! marker of position, the Soldier's sideways possibilities under `+S` alone
+//! — the river is in the marker, not in the table: `S` and `+S` are listed
+//! from every square, as `+P` is —, the King's eight steps under each of its
+//! three states, the Cannon's capture
 //! over a screen (the one possibility with a `deny`: the screen's square is
 //! not `empty`, every other square of the line is), the Horse's leg and the
 //! Bear's eye (`must: empty` squares like any other). The **face** of the
@@ -52,7 +56,6 @@ use crate::domain::side::Side;
 use crate::domain::square::Square;
 use crate::domain::variant::{Variant, VariantAssignment};
 use crate::legality::promotion::must_promote;
-use crate::movement::foot_soldier::crossed_river;
 use crate::movement::kind::Kind;
 use crate::movement::{
     forward, gold_directions, lame, lance_direction, leaper, ogi_knight_offsets, silver_directions,
@@ -188,7 +191,9 @@ const fn kind(letter: char, royal: bool, states: &'static [State], droppable: bo
 /// the castling right (`+`/`-`) and the Pawn the double-step (`+`) and *en
 /// passant* (`-`) markers. In ōgi, which has neither, `+` is the promotion:
 /// every piece but the King has a promoted form, and only the unpromoted
-/// ones are in hand. A xiongqi piece carries no marker but its King's.
+/// ones are in hand. In xiongqi two pieces carry a marker of position: the
+/// King, in check (`-`) or giving the check of the face (`+`), and the
+/// Soldier past its river (`+`).
 fn kinds(variant: Variant) -> Vec<Listed> {
     match variant {
         Variant::Chess => vec![
@@ -210,13 +215,13 @@ fn kinds(variant: Variant) -> Vec<Listed> {
             kind('F', false, NE, true),
         ],
         Variant::Xiongqi => vec![
-            kind('K', true, ND, false),
+            kind('K', true, NED, false),
             kind('E', false, N, false),
             kind('R', false, N, false),
             kind('B', false, N, false),
             kind('H', false, N, false),
             kind('C', false, N, false),
-            kind('S', false, N, false),
+            kind('S', false, NE, false),
         ],
     }
 }
@@ -471,7 +476,8 @@ fn foot_soldier(dests: &mut Dests, variant: Variant, side: Side, state: State, f
         }
     }
     // (On its last rank a foot-soldier has no square ahead: a Pawn and a Fu
-    // never stand there, and a Soldier keeps its sideways steps, below.)
+    // never stand there, and a Soldier — `+S` there — keeps its sideways
+    // steps, below.)
     match variant {
         Variant::Chess => {
             // Diagonal capture, and *en passant* onto the skipped square: the
@@ -490,10 +496,12 @@ fn foot_soldier(dests: &mut Dests, variant: Variant, side: Side, state: State, f
         }
         Variant::Ogi => {}
         Variant::Xiongqi => {
-            // Past the river — its last rank included: a sideways step (move
-            // or capture), and *en passant* sideways onto the square a chess
-            // Pawn skipped, the Pawn standing one rank beyond it.
-            if crossed_river(side, from) {
+            // Under the river marker `+` — the Soldier past its river, its
+            // last rank included: a sideways step (move or capture), and *en
+            // passant* sideways onto the square a chess Pawn skipped, the
+            // Pawn standing one rank beyond it. The marker says the river:
+            // the table reads no rank (*Kernel — Sanki* §I.7, A3′).
+            if state == State::Enhanced {
                 for df in [-1, 1] {
                     let Some(to) = from.offset(df, 0) else {
                         continue;
@@ -729,22 +737,31 @@ mod tests {
         assert_eq!(victims, vec!["w:-p"]);
         // The xiongqi Soldier takes it sideways: onto the skipped square, the
         // Pawn standing one rank beyond it. A second-seat Soldier on d3 steps
-        // onto e3 and names the Pawn of e4.
+        // onto e3 and names the Pawn of e4 — as `+s`, the Soldier past its
+        // river: the Soldier written `s` has no sideways possibility.
         let doc = document(Variant::Xiongqi);
-        let e3 = &doc["c:s"]["d3"]["e3"];
+        let e3 = &doc["c:+s"]["d3"]["e3"];
         let victims: Vec<&String> = e3.iter().filter_map(|p| p.must.get("e4")).collect();
         assert_eq!(victims, vec!["W:-P"]);
         assert_eq!(e3.len(), 3, "empty, enemy, en passant");
-        // No document lists a marked Soldier, as a key or as a condition.
+        assert!(!doc["c:s"]["d3"].contains_key("e3"));
+        // No document lists a Soldier open to en passant, as a key or as a
+        // condition; and none names the Soldier's river marker in a
+        // condition — it is a key of the xiongqi document alone.
         for variant in [Variant::Chess, Variant::Ogi, Variant::Xiongqi] {
             let doc = document(variant);
             assert!(!doc.contains_key("C:-S") && !doc.contains_key("c:-s"));
-            assert!(!doc.contains_key("C:+S") && !doc.contains_key("c:+s"));
+            assert_eq!(
+                doc.contains_key("C:+S") && doc.contains_key("c:+s"),
+                variant == Variant::Xiongqi
+            );
             for sources in doc.values() {
                 for dests in sources.values() {
                     for p in dests.values().flatten() {
                         for value in p.must.values().chain(p.deny.values()) {
-                            assert!(!value.to_ascii_lowercase().ends_with("-s"), "{value}");
+                            let value = value.to_ascii_lowercase();
+                            assert!(!value.ends_with("-s"), "{value}");
+                            assert!(!value.starts_with("c:+"), "{value}");
                         }
                     }
                 }
@@ -753,14 +770,16 @@ mod tests {
     }
 
     #[test]
-    fn xiongqi_keys_are_its_seven_pieces_and_the_king_in_check() {
+    fn xiongqi_keys_are_its_seven_pieces_and_the_markers_of_two_of_them() {
+        // Seven pieces a side; the King under its three states, the Soldier
+        // under its two.
         let doc = document(Variant::Xiongqi);
         let keys: Vec<&str> = doc.keys().map(String::as_str).collect();
         assert_eq!(
             keys,
             vec![
-                "C:-K^", "C:B", "C:C", "C:E", "C:H", "C:K^", "C:R", "C:S", "c:-k^", "c:b", "c:c",
-                "c:e", "c:h", "c:k^", "c:r", "c:s",
+                "C:+K^", "C:+S", "C:-K^", "C:B", "C:C", "C:E", "C:H", "C:K^", "C:R", "C:S",
+                "c:+k^", "c:+s", "c:-k^", "c:b", "c:c", "c:e", "c:h", "c:k^", "c:r", "c:s",
             ]
         );
         // Nothing is dropped between two xiongqi players.
@@ -861,24 +880,62 @@ mod tests {
     }
 
     #[test]
-    fn soldier_moves_sideways_past_the_river_and_on_its_last_rank() {
+    fn soldier_moves_sideways_under_the_river_marker_alone() {
         let doc = document(Variant::Xiongqi);
         let dests =
             |key: &str, from: &str| -> Vec<String> { doc[key][from].keys().cloned().collect() };
-        // Before the river: one square forward, to move or to capture; never
-        // two, whatever the rank.
+        // `S`, the Soldier before its river: one square forward, to move or
+        // to capture; never two, never aside.
         assert_eq!(dests("C:S", "e3"), ["e4"]);
         assert_eq!(dests("C:S", "e4"), ["e5"]);
         assert_eq!(doc["C:S"]["e3"]["e4"].len(), 2);
-        // Past it: forward and aside.
-        assert_eq!(dests("C:S", "e5"), ["d5", "e6", "f5"]);
-        assert_eq!(dests("c:s", "e4"), ["d4", "e3", "f4"]);
+        // `+S`, the Soldier past it: forward and aside.
+        assert_eq!(dests("C:+S", "e5"), ["d5", "e6", "f5"]);
+        assert_eq!(dests("c:+s", "e4"), ["d4", "e3", "f4"]);
+        assert_eq!(doc["C:+S"]["e5"]["e6"], doc["C:S"]["e5"]["e6"]);
         // On the last rank: aside only — the Soldier may stand there.
-        assert_eq!(dests("C:S", "e8"), ["d8", "f8"]);
-        assert_eq!(dests("c:s", "a1"), ["b1"]);
+        assert_eq!(dests("C:+S", "e8"), ["d8", "f8"]);
+        assert_eq!(dests("c:+s", "a1"), ["b1"]);
+        // The river is in the marker, not in the table: each key is listed
+        // from every square it has a possibility from, whatever the rank —
+        // as `+P` is. Rank and marker agree in every canonical position.
+        assert_eq!(dests("C:S", "e5"), ["e6"]);
+        assert_eq!(dests("c:s", "e4"), ["e3"]);
+        assert_eq!(dests("C:+S", "e3"), ["d3", "e4", "f3"]);
+        assert!(!doc["C:S"].contains_key("e8"));
+        assert!(!doc["c:s"].contains_key("a1"));
+        assert_eq!(doc["C:S"].len(), 56);
+        assert_eq!(doc["C:+S"].len(), 64);
+        // The en passant capture is a sideways possibility: `+S` alone names
+        // a chess Pawn open to it.
+        let names_a_pawn = |key: &str| {
+            doc[key]
+                .values()
+                .flat_map(|dests| dests.values().flatten())
+                .any(|p| p.must.values().any(|v| v == "w:-p" || v == "W:-P"))
+        };
+        assert!(names_a_pawn("C:+S") && names_a_pawn("c:+s"));
+        assert!(!names_a_pawn("C:S") && !names_a_pawn("c:s"));
         // A chess Pawn and an ōgi Fu have no entry from their last rank.
         assert!(!document(Variant::Chess)["W:P"].contains_key("e8"));
         assert!(!document(Variant::Ogi)["J:F"].contains_key("e8"));
+    }
+
+    #[test]
+    fn the_xiongqi_king_has_its_eight_steps_under_each_of_its_states() {
+        // `K^`, `-K^` in check, `+K^` giving the check of the face: one
+        // piece, one movement. The face itself has no entry.
+        let doc = document(Variant::Xiongqi);
+        for (plain, marked) in [("C:K^", ["C:-K^", "C:+K^"]), ("c:k^", ["c:-k^", "c:+k^"])] {
+            assert_eq!(doc[plain].len(), 64);
+            assert_eq!(doc[plain]["e4"].len(), 8);
+            for key in marked {
+                assert_eq!(doc[key], doc[plain], "{key}");
+            }
+        }
+        // No other variant lists its King under `+`.
+        assert!(!document(Variant::Chess).contains_key("W:+K^"));
+        assert!(!document(Variant::Ogi).contains_key("J:+K^"));
     }
 
     fn piece(token: &str) -> Piece {

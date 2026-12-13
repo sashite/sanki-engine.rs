@@ -12,7 +12,8 @@ exercised by the arbiter crate.
 are those of the ōgi of `kernel/2` (`rules-of-ogi.md`, revision of 14 October
 2026), and its xiongqi and chess–xiongqi vectors those of the xiongqi of
 `kernel/2` (`rules-of-xiongqi.md` and `interactions-chess-xiongqi.md`,
-revision of 10 December 2026): computed by this engine, they are ahead of the
-source of truth, which still carries the ōgi and the xiongqi of `kernel/1`,
-until the corpus itself is revised. No vector yet covers the ōgi–xiongqi
-pairing.
+revisions of 10 and 13 December 2026 — the latter writes the Soldier past its
+river `+S` and the King that gives the check of the face `+K^`): computed by
+this engine, they are ahead of the source of truth, which still carries the
+ōgi and the xiongqi of `kernel/1`, until the corpus itself is revised. No
+vector yet covers the ōgi–xiongqi pairing.

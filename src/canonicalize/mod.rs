@@ -2,20 +2,35 @@
 //! produced by a ply, so that the FEEN the kernel returns is canonical.
 //!
 //! [`canonicalize`] is the layer's entry point. It threads the position through
-//! the four marker recompositions in a fixed order. Two are pure functions of
-//! the board ([`check_marker`], [`double_step`]); the other two also need the
-//! ply's [`Effect`] ([`en_passant_flag`], [`castling_rights`]). The
-//! recompositions are mutually independent — none reads another's marker, since
-//! attack and check tests are derived from board geometry rather than from the
-//! transient prefixes — so the order is chosen for clarity, save for one
-//! constraint: [`double_step`] runs before [`en_passant_flag`], stripping the
-//! mutually-exclusive `+` from the foot soldier that just double-stepped before
-//! the `-` is considered.
+//! the five marker recompositions in a fixed order (*Kernel — Sanki* §I.7).
+//! Three are pure functions of the board ([`river_marker`], [`double_step`])
+//! or of the board and the side to move ([`check_marker`]); the other two also
+//! need the ply's [`Effect`] ([`en_passant_flag`], [`castling_rights`]).
+//!
+//! [`river_marker`] comes **first**, because the others read what it writes: a
+//! xiongqi Soldier's possibilities, and so the squares it attacks, are those
+//! of its token — the sideways step is listed under `+S` alone — and the
+//! royal markers, the en passant window and the castling rights all read
+//! attacks. It is skipped in a pairing that has no river
+//! ([`river_marker::concerns`]).
+//!
+//! Two more constraints order the four others:
+//!
+//! - [`double_step`] runs before [`en_passant_flag`], stripping the
+//!   mutually-exclusive `+` from the foot soldier that just double-stepped
+//!   before the `-` is considered;
+//! - [`check_marker`] runs before [`castling_rights`]. Castling is listed
+//!   under the royal's plain key, so the castling probe refuses a royal
+//!   written `-K^` ([`crate::legality::castling`]) — and after apply a King
+//!   whose check the ply has just parried still bears that `-`. The threat
+//!   itself is read on the relation either way; it is the stale marker that
+//!   must be gone.
 
 pub mod castling_rights;
 pub mod check_marker;
 pub mod double_step;
 pub mod en_passant_flag;
+pub mod river_marker;
 
 use crate::apply::Effect;
 use crate::position::{Position, PositionError};
@@ -31,6 +46,15 @@ use sashite_qi::Error as QiError;
 /// Forwards any [`CanonicalizeError`] raised by an underlying recomposition;
 /// none occurs on a well-formed Sanki position.
 pub fn canonicalize(position: &Position, effect: &Effect) -> Result<Position, CanonicalizeError> {
+    // A pairing without a river has no river marker to recompose: the
+    // position is read as it came, not copied for nothing.
+    let crossed;
+    let position = if river_marker::concerns(position.variants()) {
+        crossed = river_marker::recompose(position)?;
+        &crossed
+    } else {
+        position
+    };
     let position = check_marker::recompose(position)?;
     let position = double_step::recompose(&position)?;
     let position = en_passant_flag::recompose(&position, effect)?;
@@ -141,6 +165,70 @@ mod tests {
             Some("+R".to_owned()),
             "white castling performable"
         );
+    }
+
+    #[test]
+    fn the_river_marker_is_set_on_the_ply_that_crosses() {
+        // Post-apply: the Soldier that stepped d4→d5 still reads `S` on its
+        // destination square, past its river. The canonical result is `+S`;
+        // the Soldier that stepped e3→e4, before the river, stays `S`.
+        let p = pos("7k^/8/8/3S4/8/8/8/4K^3 / c/C");
+        let after = canonicalize(&p, &board_move("d4", "d5", "S")).expect("canonicalization");
+        assert_eq!(after.to_feen(), "7k^/8/8/3+S4/8/8/8/4K^3 / c/C");
+        let p = pos("7k^/8/8/8/4S3/8/8/3K^4 / c/C");
+        let after = canonicalize(&p, &board_move("e3", "e4", "S")).expect("canonicalization");
+        assert_eq!(after.to_feen(), "7k^/8/8/8/4S3/8/8/3K^4 / c/C");
+    }
+
+    #[test]
+    fn the_river_marker_is_recomposed_before_the_check_it_gives() {
+        // The Soldier that crosses onto d5 attacks c5 sideways — as `+S`, the
+        // token under which that capture is listed. The river marker comes
+        // first, and the royal marker reads it: `-k^` on the same pass.
+        let p = pos("8/8/8/2k^S4/8/8/8/4K^3 / c/C");
+        let after = canonicalize(&p, &board_move("d4", "d5", "S")).expect("canonicalization");
+        assert_eq!(after.to_feen(), "8/8/8/2-k^+S4/8/8/8/4K^3 / c/C");
+        // The second seat's Soldier, crossing onto rank 4.
+        let p = pos("8/8/8/8/2K^s4/8/8/4k^3 / C/c");
+        let after = canonicalize(&p, &board_move("d5", "d4", "s")).expect("canonicalization");
+        assert_eq!(after.to_feen(), "8/8/8/8/2-K^+s4/8/8/4k^3 / C/c");
+        // Without the crossing there is no check to mark: a Soldier before
+        // its river beside the King attacks ahead alone.
+        let p = pos("8/8/8/2K^s4/8/8/8/4k^3 / C/c");
+        let after = canonicalize(&p, &board_move("d6", "d5", "s")).expect("canonicalization");
+        assert_eq!(after.to_feen(), "8/8/8/2K^s4/8/8/8/4k^3 / C/c");
+    }
+
+    #[test]
+    fn the_river_marker_is_recomposed_against_chess_too() {
+        // One variant of the pairing has a river: its Soldier is marked,
+        // and nothing of the other camp is touched.
+        let p = pos("4k^3/+p7/8/3S4/8/8/8/K^7 / w/C");
+        let after = canonicalize(&p, &board_move("d4", "d5", "S")).expect("canonicalization");
+        assert_eq!(after.to_feen(), "4k^3/+p7/8/3+S4/8/8/8/K^7 / w/C");
+        let p = pos("4k^3/8/8/8/3s4/8/+P7/K^7 / W/c");
+        let after = canonicalize(&p, &board_move("d5", "d4", "s")).expect("canonicalization");
+        assert_eq!(after.to_feen(), "4k^3/8/8/8/3+s4/8/+P7/K^7 / W/c");
+    }
+
+    #[test]
+    fn the_royal_marker_is_recomposed_before_the_castling_right() {
+        // Post-apply: the Bishop has just interposed on e2 against the Rook
+        // e8, and the King still reads `-K^`. The royal marker is cleared
+        // first, and the castling right — blocked while the King was in
+        // check — is found performable on the same pass: `+R`.
+        let p = pos("k^3r3/8/8/8/8/8/4B3/4-K^2-R / w/W");
+        let after = canonicalize(&p, &board_move("d3", "e2", "B")).expect("canonicalization");
+        assert_eq!(after.to_feen(), "k^3r3/8/8/8/8/8/4B3/4K^2+R / w/W");
+    }
+
+    #[test]
+    fn both_royal_markers_are_set_by_the_face() {
+        // The xiongqi King has just stepped onto the open e-file of the chess
+        // King: `+k^` giving the check, `-K^` receiving it.
+        let p = pos("4k^3/8/8/8/8/P7/8/4K^3 / W/c");
+        let after = canonicalize(&p, &board_move("d8", "e8", "k^")).expect("canonicalization");
+        assert_eq!(after.to_feen(), "4+k^3/8/8/8/8/P7/8/4-K^3 / W/c");
     }
 
     #[test]

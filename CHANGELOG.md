@@ -6,14 +6,95 @@ crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Towards `sashite.sanki.kernel/2` (*Kernel — Sanki*, revision of 10 December
-2026), one step at a time. The engine is **in transit** until the last one:
+Towards `sashite.sanki.kernel/2` (*Kernel — Sanki*, revisions of 10 and 13
+December 2026), one step at a time. The engine is **in transit** until the
+last one:
 `rules::KERNEL_ID` still reads `sashite.sanki.kernel/1` while the ōgi and the
 xiongqi below are already those of `kernel/2`, and the ōgi–xiongqi pairing —
 the Prisoner, the Cannon that changes camp — is not yet. In this state it
 implements neither kernel, and `rules::verify` refuses the manifest published
 for `kernel/1` (the GGN digests and the parameters differ): it is not to be
 released.
+
+### Step 3 bis — the two markers of xiongqi
+
+Two state markers are added to the xiongqi of step 3, as the revision of 13
+December 2026 of `rules-of-xiongqi.md` and of *Kernel — Sanki* defines them:
+the Soldier past its river is written **`+S`**, and the King that faces the
+enemy royal **`+K^`**. Both are functions of the position, recomposed after
+every ply. **No legal ply changes**: the engine of step 3 and this one, on
+random games of the nine pairings, give the same statuses, the same legal
+moves, the same irreversible bits and — the two markers stripped — the same
+positions; the perft counts are unchanged. The chess and ōgi GGN documents
+are byte for byte the same.
+
+#### Added
+
+- **The river marker** (*Kernel — Sanki* §I.7, A3′):
+  `canonicalize::river_marker`. The foot-soldier of a variant that has a river
+  — `Variant::crosses_river`, xiongqi alone — bears `+` exactly while it
+  stands past it — `Variant::past_river`: ranks 5 to 8 for the first seat, 4
+  to 1 for the second, the last rank included. It is recomposed **first**:
+  the Soldier's sideways capture is listed under `+S` alone, so the squares
+  it attacks are those of its token, and the other markers read attacks. The
+  marker is not a promotion: `+S` is a foot-soldier still
+  (`movement::kind::is_foot_soldier`, the move limit), it promotes on its
+  last rank as before, and its `+` is stripped in hand
+  (`capture::capture_transform`; PMN writes nothing for it).
+- **The `+` of a royal** (A2). `canonicalize::check_marker` now writes the two
+  markers of a royal: `-` in check, as before, and `+` on a royal that has
+  the face when the enemy royal stands on an open file or rank of it —
+  `movement::attack::gives_face`. Where both hold for one royal, which no
+  position reached by legal plies shows, the **side to move** decides: `+`
+  if it is that royal's, `-` if not; between two xiongqi Kings on an open
+  line the King of the side to move bears `+`, the other `-`. No marker
+  decides a check: check and royal safety are read on the relations, and a
+  King bearing `+` under that rule is in check all the same.
+- `rules::variant_entry` publishes `foot_soldier.river` for xiongqi
+  (`{ "first": [5, 6, 7, 8], "second": [4, 3, 2, 1] }`).
+- Tests: twelve vectors in the vendored legality corpus — the river marker set
+  on the ply that crosses, for each seat and against chess, kept, read before
+  the check it gives, stripped in hand; the two markers of a royal and the
+  side to move deciding between them — and
+  `corpus_positions_show_the_markers_a_position_decides`
+  (`tests/conformance.rs`): every position of the corpus, given or resulting,
+  shows the river and royal markers.
+
+#### Changed
+
+- **Breaking — FEEN.** A canonical xiongqi position writes `+S` / `+s` for a
+  Soldier past its river and `+K^` / `+k^` for a King that gives the check of
+  the face. This supersedes step 3's "no marker on any xiongqi token but its
+  King's `-`": `+S` and `+K^` are xiongqi pieces (`Kind::of`); `-S`, and a
+  `+` on any other xiongqi piece, still are not.
+- **Breaking — the Soldier's sideways step is read on the token**, not on the
+  rank (§I.3, A1): `movement::foot_soldier::{destinations, attacks}` give it
+  to `+S` alone — `attacks` takes the token's `enhanced` state —, and
+  `legality::en_passant` asks it of the capturer. Rank and marker agree in
+  every canonical position; a Soldier written `S` past its river, which no
+  canonical position shows, has no sideways step.
+  `movement::foot_soldier::crossed_river` (crate-private) gives way to
+  `Variant::past_river`.
+- `canonicalize::double_step` strips a `+` only from the foot-soldier of a
+  variant that double-steps: the Soldier's `+` is not its to touch.
+- `canonicalize::canonicalize` runs five recompositions. The river marker is
+  skipped in a pairing without a river (`river_marker::concerns`), where it
+  has nothing to write. The order of two others is now pinned by a test: the
+  royal markers come before the castling rights, which read the castling
+  possibility under the royal's plain key — a King whose check the ply has
+  just parried still bears its `-` after apply.
+- **GGN documents.** The xiongqi document has 20 keys: the King under `+K^`
+  as under `K^` and `-K^` — the same eight steps —, and the Soldier under `S`
+  (its forward step) and `+S` (its forward step and its sideways
+  possibilities, the en passant capture among them). The river is in the
+  marker, not in the table: each key is listed from every square, as `+P`
+  is. Square for square, the entries of `S` before the river and of `+S`
+  past it are those the single key `S` had. The xiongqi digest changes; the
+  chess and ōgi ones do not.
+- The 47 xiongqi and chess–xiongqi vectors of the legality corpus that show a
+  Soldier past its river or a facing King are rewritten with their markers
+  (moves, legality and statuses unchanged), as are the fixtures and the
+  golden FEENs.
 
 ### Step 3 — the xiongqi of `kernel/2`
 

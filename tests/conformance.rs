@@ -162,3 +162,50 @@ fn legality_conformance() {
         path.display()
     );
 }
+
+/// Every position of the corpus — the one a vector starts from, the one it
+/// results in — shows the two markers a position alone decides (*Kernel —
+/// Sanki* §I.7): the river marker (A3′) and the royal markers (A2), the side
+/// to move deciding where a royal is at once in check and giving the check
+/// of the face. Recomposing them changes nothing.
+///
+/// The step replay above only checks the markers of a *result*; this is what
+/// makes a vector's *starting* position say something too — the positions no
+/// legal ply reaches among them (`royal-markers-…`).
+#[test]
+fn corpus_positions_show_the_markers_a_position_decides() {
+    use sashite_sanki_engine::canonicalize::{check_marker, river_marker};
+
+    let Ok(contents) = std::fs::read_to_string(corpus_path()) else {
+        return;
+    };
+    let corpus: Corpus =
+        serde_json::from_str(&contents).expect("conformance/legality.json: invalid JSON");
+    let mut failures: Vec<String> = Vec::new();
+    let mut read = 0usize;
+    for vector in &corpus.vectors {
+        for feen in std::iter::once(&vector.position).chain(vector.result.as_ref()) {
+            let Ok(position) = Position::parse(feen) else {
+                continue; // reported by `legality_conformance`
+            };
+            let recomposed = river_marker::recompose(&position)
+                .and_then(|p| check_marker::recompose(&p))
+                .expect("recomposition")
+                .to_feen();
+            read += 1;
+            if recomposed != *feen {
+                failures.push(format!(
+                    "{}: markers\n  given      {feen}\n  recomposed {recomposed}",
+                    vector.id
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} position(s) with stale markers:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    assert!(read > corpus.vectors.len(), "results read too");
+}

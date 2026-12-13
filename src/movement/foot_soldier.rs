@@ -8,13 +8,17 @@
 //! |---------|---------|-------------|---------|
 //! | Pawn    | 1 straight (empty square) | 2 straight (two empty squares), under the state `+` | **diagonal** forward |
 //! | Fu      | 1 straight (empty or capture) | none | straight |
-//! | Soldier | 1 straight (empty or capture); **+ 1 sideways** past the river | none | where it moves |
+//! | Soldier | 1 straight (empty or capture); **+ 1 sideways** under the state `+` | none | where it moves |
 //!
 //! The Soldier never moves diagonally nor backward. Past the river — `first`
-//! when the internal rank ≥ 4 (board ranks 5–8), `second` ≤ 3 (board ranks
-//! 1–4) — it gains one step sideways, to move or to capture; on its last
-//! rank, where no square lies ahead, the sideways step is all it has
-//! (`rules-of-xiongqi.md` § Soldier).
+//! on board ranks 5–8, `second` on 4–1 — it gains one step sideways, to move
+//! or to capture; on its last rank, where no square lies ahead, the sideways
+//! step is all it has (`rules-of-xiongqi.md` § Soldier). The river is **in
+//! the token, not in this module**: the Soldier past its river is written
+//! `+S` ([`crate::canonicalize::river_marker`]; *Kernel — Sanki* §I.7, A3′),
+//! and the sideways step is the possibility of that token (§I.3, A1) —
+//! as the double step is that of `+P`. Rank and marker agree in every
+//! canonical position.
 //!
 //! **En passant** capture is not produced here (it depends on the enemy Pawn's
 //! `-P` state and belongs to `legality::en_passant`). Likewise, promotion is
@@ -25,24 +29,13 @@ use crate::domain::square::Square;
 use crate::domain::variant::Variant;
 use crate::movement::{forward, Occupancy};
 
-/// True if a Soldier of side `side` standing on `from` has crossed the river
-/// (and thus gains the sideways step). Also consulted by
-/// [`crate::legality::en_passant`] as a defense-in-depth gate on the Soldier's
-/// sideways en-passant capture.
-#[inline]
-pub(crate) const fn crossed_river(side: Side, from: Square) -> bool {
-    match side {
-        Side::First => from.rank() >= 4,
-        Side::Second => from.rank() <= 3,
-    }
-}
-
 /// Squares reachable as a move by a foot-soldier (en passant excluded).
 ///
 /// `enhanced` is the state `+` of the token. It is the eligibility for the
 /// double step in the variant that has one — chess ([`Variant::double_steps`])
-/// — and is not read for the others: a Fu's `+` is its promotion, which makes
-/// it another piece, and a Soldier bears none.
+/// —, and the river crossed in the variant that has one — xiongqi
+/// ([`Variant::crosses_river`]): the Soldier's sideways step. It is not read
+/// for ōgi: a Fu's `+` is its promotion, which makes it another piece.
 #[must_use]
 pub fn destinations(
     variant: Variant,
@@ -71,10 +64,11 @@ pub fn destinations(
             forward_run(from, fwd, double, true, &occupancy, &mut out);
         }
         Variant::Xiongqi => {
-            // Advances and captures straight; sideways step/capture past the
-            // river — all it has on its last rank, where nothing lies ahead.
+            // Advances and captures straight; sideways step/capture under
+            // the river marker — all it has on its last rank, where nothing
+            // lies ahead.
             forward_run(from, fwd, double, true, &occupancy, &mut out);
-            if crossed_river(side, from) {
+            if enhanced {
                 for df in [-1, 1] {
                     if let Some(side_sq) = from.offset(df, 0) {
                         match occupancy(side_sq) {
@@ -123,19 +117,21 @@ fn forward_run(
 }
 
 /// True if a foot-soldier of side `side` on `from` **attacks** `target` (capture
-/// pattern, independent of occupancy since it is a single step).
+/// pattern, independent of occupancy since it is a single step). `enhanced`
+/// is the state `+` of the token, read as in [`destinations`]: it gives the
+/// xiongqi Soldier its sideways capture, and is no part of the capture
+/// pattern of a Pawn or of a Fu.
 #[must_use]
-pub fn attacks(variant: Variant, side: Side, from: Square, target: Square) -> bool {
+pub fn attacks(variant: Variant, side: Side, from: Square, enhanced: bool, target: Square) -> bool {
     let fwd = forward(side);
     match variant {
         // The Pawn attacks diagonally forward (even though it advances straight).
         Variant::Chess => hits(from, target, &[(-1, fwd), (1, fwd)]),
         // The Fu attacks straight (it captures straight).
         Variant::Ogi => hits(from, target, &[(0, fwd)]),
-        // The Soldier attacks straight, and sideways past the river.
+        // The Soldier attacks straight, and sideways under the river marker.
         Variant::Xiongqi => {
-            hits(from, target, &[(0, fwd)])
-                || (crossed_river(side, from) && hits(from, target, &[(-1, 0), (1, 0)]))
+            hits(from, target, &[(0, fwd)]) || (enhanced && hits(from, target, &[(-1, 0), (1, 0)]))
         }
     }
 }
@@ -262,21 +258,19 @@ mod tests {
     // --- Soldier (xiongqi) ---
 
     #[test]
-    fn soldier_before_the_river_one_square_straight() {
-        // e3, its starting rank, and e4: not past the river yet — one square
-        // forward, never two (whatever the state passed), never sideways.
+    fn soldier_without_the_river_marker_one_square_straight() {
+        // `S`, the Soldier before its river: one square forward, never two,
+        // never sideways.
         for from in ["e3", "e4"] {
-            for enhanced in [false, true] {
-                let d = destinations(Variant::Xiongqi, Side::First, sq(from), enhanced, empty);
-                assert_eq!(d.len(), 1, "{from}");
-                assert_eq!(d.first().map(|s| s.file()), Some(4));
-            }
+            let d = destinations(Variant::Xiongqi, Side::First, sq(from), false, empty);
+            assert_eq!(d.len(), 1, "{from}");
+            assert_eq!(d.first().map(|s| s.file()), Some(4));
         }
         assert_eq!(
             destinations(Variant::Xiongqi, Side::First, sq("e3"), false, empty),
             vec![sq("e4")]
         );
-        // The second player's river is the mirror: ranks 8–5 are before it.
+        // The second player's marches the other way.
         for from in ["e6", "e5"] {
             let d = destinations(Variant::Xiongqi, Side::Second, sq(from), false, empty);
             assert_eq!(d.len(), 1, "{from}");
@@ -285,6 +279,37 @@ mod tests {
             destinations(Variant::Xiongqi, Side::Second, sq("e6"), false, empty),
             vec![sq("e5")]
         );
+    }
+
+    #[test]
+    fn the_river_is_in_the_marker_not_in_the_rank() {
+        // The sideways step is the possibility of the token `+S`, wherever
+        // the Soldier stands: this module reads no rank. The canonicalizer
+        // makes rank and marker agree (`canonicalize::river_marker`).
+        for from in ["e3", "e4", "e5", "e6", "e7"] {
+            let plain = destinations(Variant::Xiongqi, Side::First, sq(from), false, empty);
+            assert_eq!(plain.len(), 1, "S on {from}");
+            let marked = destinations(Variant::Xiongqi, Side::First, sq(from), true, empty);
+            assert_eq!(marked.len(), 3, "+S on {from}");
+            let target = sq(from).offset(-1, 0).expect("the d-file");
+            assert!(!attacks(
+                Variant::Xiongqi,
+                Side::First,
+                sq(from),
+                false,
+                target
+            ));
+            assert!(attacks(
+                Variant::Xiongqi,
+                Side::First,
+                sq(from),
+                true,
+                target
+            ));
+        }
+        // And never two squares ahead: the `+` of a Soldier is no double step.
+        let d = destinations(Variant::Xiongqi, Side::First, sq("e3"), true, empty);
+        assert!(!d.contains(&sq("e5")));
     }
 
     #[test]
@@ -299,15 +324,15 @@ mod tests {
 
     #[test]
     fn soldier_past_the_river_gains_sideways() {
-        // e5 (internal rank 4): river crossed.
+        // `+S` on e5: river crossed.
         let board = occ(&[("f5", Occupancy::Enemy)]);
-        let d = destinations(Variant::Xiongqi, Side::First, sq("e5"), false, board);
+        let d = destinations(Variant::Xiongqi, Side::First, sq("e5"), true, board);
         assert!(d.contains(&sq("e6")), "straight");
         assert!(d.contains(&sq("d5")), "left sideways (empty)");
         assert!(d.contains(&sq("f5")), "right sideways (capture)");
         assert_eq!(d.len(), 3);
         // The second player's, on rank 4.
-        let d = destinations(Variant::Xiongqi, Side::Second, sq("e4"), false, empty);
+        let d = destinations(Variant::Xiongqi, Side::Second, sq("e4"), true, empty);
         assert_eq!(d.len(), 3);
         assert!(d.contains(&sq("e3")) && d.contains(&sq("d4")) && d.contains(&sq("f4")));
     }
@@ -321,7 +346,7 @@ mod tests {
             ("e4", Occupancy::Enemy),
             ("f4", Occupancy::Enemy),
         ]);
-        let d = destinations(Variant::Xiongqi, Side::First, sq("e5"), false, board);
+        let d = destinations(Variant::Xiongqi, Side::First, sq("e5"), true, board);
         assert_eq!(d.len(), 3);
         for forbidden in ["d6", "f6", "d4", "e4", "f4"] {
             assert!(!d.contains(&sq(forbidden)), "{forbidden}");
@@ -331,27 +356,45 @@ mod tests {
     #[test]
     fn soldier_on_its_last_rank_moves_sideways_only() {
         let board = occ(&[("d8", Occupancy::Enemy), ("f8", Occupancy::Friendly)]);
-        let d = destinations(Variant::Xiongqi, Side::First, sq("e8"), false, board);
+        let d = destinations(Variant::Xiongqi, Side::First, sq("e8"), true, board);
         assert_eq!(d, vec![sq("d8")], "a capture aside, the friend blocks");
-        let d = destinations(Variant::Xiongqi, Side::First, sq("e8"), false, empty);
+        let d = destinations(Variant::Xiongqi, Side::First, sq("e8"), true, empty);
         assert_eq!(d.len(), 2);
         assert!(d.contains(&sq("d8")) && d.contains(&sq("f8")));
         // In a corner it has one move left.
-        let d = destinations(Variant::Xiongqi, Side::Second, sq("a1"), false, empty);
+        let d = destinations(Variant::Xiongqi, Side::Second, sq("a1"), true, empty);
         assert_eq!(d, vec![sq("b1")]);
         // It attacks along the rank, and nothing else.
-        assert!(attacks(Variant::Xiongqi, Side::First, sq("e8"), sq("d8")));
-        assert!(attacks(Variant::Xiongqi, Side::First, sq("e8"), sq("f8")));
-        assert!(!attacks(Variant::Xiongqi, Side::First, sq("e8"), sq("e7")));
+        assert!(attacks(
+            Variant::Xiongqi,
+            Side::First,
+            sq("e8"),
+            true,
+            sq("d8")
+        ));
+        assert!(attacks(
+            Variant::Xiongqi,
+            Side::First,
+            sq("e8"),
+            true,
+            sq("f8")
+        ));
+        assert!(!attacks(
+            Variant::Xiongqi,
+            Side::First,
+            sq("e8"),
+            true,
+            sq("e7")
+        ));
     }
 
     #[test]
     fn soldier_sideways_no_wraparound_on_file_a() {
-        // a5 (past the river): the left sideways step (df = -1) is off the
-        // board; only the right sideways step (b5) exists. Confirms no
-        // wraparound to file h.
+        // `+S` on a5: the left sideways step (df = -1) is off the board; only
+        // the right sideways step (b5) exists. Confirms no wraparound to
+        // file h.
         let board = occ(&[("b5", Occupancy::Enemy), ("h5", Occupancy::Enemy)]);
-        let d = destinations(Variant::Xiongqi, Side::First, sq("a5"), false, board);
+        let d = destinations(Variant::Xiongqi, Side::First, sq("a5"), true, board);
         assert!(d.contains(&sq("b5")), "right sideways capture");
         assert!(!d.contains(&sq("h5")), "no wraparound to file h");
         assert_eq!(d.len(), 2); // a6 (straight) + b5 (sideways capture)
@@ -359,11 +402,11 @@ mod tests {
 
     #[test]
     fn soldier_sideways_no_wraparound_on_file_h() {
-        // h5 (past the river): the right sideways step (df = +1) is off the
-        // board; only the left sideways step (g5) exists. Confirms no
-        // wraparound to file a.
+        // `+S` on h5: the right sideways step (df = +1) is off the board;
+        // only the left sideways step (g5) exists. Confirms no wraparound to
+        // file a.
         let board = occ(&[("g5", Occupancy::Enemy), ("a5", Occupancy::Enemy)]);
-        let d = destinations(Variant::Xiongqi, Side::First, sq("h5"), false, board);
+        let d = destinations(Variant::Xiongqi, Side::First, sq("h5"), true, board);
         assert!(d.contains(&sq("g5")), "left sideways capture");
         assert!(!d.contains(&sq("a5")), "no wraparound to file a");
         assert_eq!(d.len(), 2); // h6 (straight) + g5 (sideways capture)
@@ -373,22 +416,111 @@ mod tests {
 
     #[test]
     fn attacks_by_variant() {
-        // Pawn: forward diagonals.
-        assert!(attacks(Variant::Chess, Side::First, sq("e4"), sq("d5")));
-        assert!(attacks(Variant::Chess, Side::First, sq("e4"), sq("f5")));
-        assert!(!attacks(Variant::Chess, Side::First, sq("e4"), sq("e5")));
+        // Pawn: forward diagonals, whatever its state.
+        for enhanced in [false, true] {
+            assert!(attacks(
+                Variant::Chess,
+                Side::First,
+                sq("e4"),
+                enhanced,
+                sq("d5")
+            ));
+            assert!(attacks(
+                Variant::Chess,
+                Side::First,
+                sq("e4"),
+                enhanced,
+                sq("f5")
+            ));
+            assert!(!attacks(
+                Variant::Chess,
+                Side::First,
+                sq("e4"),
+                enhanced,
+                sq("e5")
+            ));
+            assert!(!attacks(
+                Variant::Chess,
+                Side::First,
+                sq("e4"),
+                enhanced,
+                sq("d4")
+            ));
+        }
 
         // Fu: straight.
-        assert!(attacks(Variant::Ogi, Side::First, sq("e4"), sq("e5")));
-        assert!(!attacks(Variant::Ogi, Side::First, sq("e4"), sq("d5")));
+        assert!(attacks(
+            Variant::Ogi,
+            Side::First,
+            sq("e4"),
+            false,
+            sq("e5")
+        ));
+        assert!(!attacks(
+            Variant::Ogi,
+            Side::First,
+            sq("e4"),
+            false,
+            sq("d5")
+        ));
+        assert!(!attacks(
+            Variant::Ogi,
+            Side::First,
+            sq("e4"),
+            true,
+            sq("d4")
+        ));
 
-        // Soldier before the river: straight only.
-        assert!(attacks(Variant::Xiongqi, Side::First, sq("e4"), sq("e5")));
-        assert!(!attacks(Variant::Xiongqi, Side::First, sq("e4"), sq("d4")));
-        assert!(!attacks(Variant::Xiongqi, Side::First, sq("e4"), sq("d5")));
-        // Soldier past the river: straight + sideways.
-        assert!(attacks(Variant::Xiongqi, Side::First, sq("e5"), sq("e6")));
-        assert!(attacks(Variant::Xiongqi, Side::First, sq("e5"), sq("d5")));
-        assert!(attacks(Variant::Xiongqi, Side::First, sq("e5"), sq("f5")));
+        // Soldier before the river, `S`: straight only.
+        assert!(attacks(
+            Variant::Xiongqi,
+            Side::First,
+            sq("e4"),
+            false,
+            sq("e5")
+        ));
+        assert!(!attacks(
+            Variant::Xiongqi,
+            Side::First,
+            sq("e4"),
+            false,
+            sq("d4")
+        ));
+        assert!(!attacks(
+            Variant::Xiongqi,
+            Side::First,
+            sq("e4"),
+            false,
+            sq("d5")
+        ));
+        // Soldier past the river, `+S`: straight + sideways.
+        assert!(attacks(
+            Variant::Xiongqi,
+            Side::First,
+            sq("e5"),
+            true,
+            sq("e6")
+        ));
+        assert!(attacks(
+            Variant::Xiongqi,
+            Side::First,
+            sq("e5"),
+            true,
+            sq("d5")
+        ));
+        assert!(attacks(
+            Variant::Xiongqi,
+            Side::First,
+            sq("e5"),
+            true,
+            sq("f5")
+        ));
+        assert!(!attacks(
+            Variant::Xiongqi,
+            Side::First,
+            sq("e5"),
+            true,
+            sq("d6")
+        ));
     }
 }

@@ -8,6 +8,7 @@
 
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
+use crate::domain::square::Square;
 
 /// One of the three Sanki variants played on the shared 8×8 board.
 ///
@@ -27,7 +28,7 @@ impl Variant {
     /// Whether the variant **castles**: its table has a castling possibility,
     /// and its Rook bears the right as a state (`+R` available now, `-R`
     /// retained but blocked). Chess alone does: the ōgi `+R` is the Dragon,
-    /// and a xiongqi Chariot bears no marker at all.
+    /// and a xiongqi Chariot bears no marker.
     #[inline]
     #[must_use]
     pub const fn castles(self) -> bool {
@@ -39,8 +40,9 @@ impl Variant {
 
     /// Whether the variant's foot-soldier **double-steps** from its home rank:
     /// it then bears the eligibility as a state (`+`), and the en-passant
-    /// window as another (`-`). Chess alone does: `+F` is the ōgi Tokin, and a
-    /// xiongqi Soldier bears no marker at all.
+    /// window as another (`-`). Chess alone does: `+F` is the ōgi Tokin, and
+    /// the `+` of a xiongqi Soldier is its river crossed
+    /// ([`crosses_river`](Self::crosses_river)).
     #[inline]
     #[must_use]
     pub const fn double_steps(self) -> bool {
@@ -50,11 +52,40 @@ impl Variant {
         }
     }
 
+    /// Whether the variant's foot-soldier **crosses a river**: it then bears
+    /// the state `+` exactly while it stands past it
+    /// ([`past_river`](Self::past_river); *Kernel — Sanki* §I.7, A3′), and
+    /// the variant's table lists under that state what the crossing gives —
+    /// the xiongqi Soldier's sideways step. Xiongqi alone does.
+    #[inline]
+    #[must_use]
+    pub const fn crosses_river(self) -> bool {
+        match self {
+            Self::Xiongqi => true,
+            Self::Chess | Self::Ogi => false,
+        }
+    }
+
+    /// Whether `square` lies **past the river** of `side`'s foot-soldier (the
+    /// manifest's `variants.<v>.foot_soldier.river`): ranks 5 to 8 for the
+    /// first seat, 4 to 1 for the second, the last rank included — and no
+    /// square in a variant that has no river.
+    #[inline]
+    #[must_use]
+    pub const fn past_river(self, side: Side, square: Square) -> bool {
+        self.crosses_river()
+            && match side {
+                Side::First => square.rank() >= Square::RANK_COUNT / 2,
+                Side::Second => square.rank() < Square::RANK_COUNT / 2,
+            }
+    }
+
     /// The letters of the variant's royals that have the **face** (*Kernel —
     /// Sanki* §I.3, A1′; the manifest's `variants.<v>.face`): a royal of one
     /// of these letters threatens every square of its file and of its rank
     /// that an unbroken run of empty squares joins it to, and captures
-    /// nothing there. The xiongqi King has it; no chess or ōgi royal does.
+    /// nothing there. The xiongqi King has it — whatever its state marker —;
+    /// no chess or ōgi royal does.
     #[inline]
     #[must_use]
     pub const fn face(self) -> &'static [char] {

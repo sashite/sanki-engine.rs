@@ -388,14 +388,14 @@ mod tests {
         // g6->f6 beside a Soldier on f5 is a quiet step — whatever a crafted
         // token spells (`-s` is no piece at all).
         for victim in ["s", "-s"] {
-            let p = pos(&format!("7k^/8/6S1/5{victim}2/8/8/8/K^7 / C/c"));
+            let p = pos(&format!("7k^/8/6+S1/5{victim}2/8/8/8/K^7 / C/c"));
             let effect = resolve(&p, &board_move("g6", "f6")).expect("legal");
             assert_eq!(
                 effect,
                 Effect::Board {
                     from: sq("g6"),
                     to: sq("f6"),
-                    placed: piece("S"),
+                    placed: piece("+S"),
                     captured: None,
                 },
                 "{victim}"
@@ -409,14 +409,14 @@ mod tests {
         // double-stepped `-p` on f5 via the sideways step onto f6. The step
         // onto the EMPTY skipped square is pseudo-legally reachable, and MUST
         // still resolve as the en-passant capture of f5 — not as a quiet step.
-        let p = pos("7k^/8/6S1/5-p2/8/8/8/K^7 / C/w");
+        let p = pos("7k^/8/6+S1/5-p2/8/8/8/K^7 / C/w");
         let effect = resolve(&p, &board_move("g6", "f6")).expect("legal");
         assert_eq!(
             effect,
             Effect::Board {
                 from: sq("g6"),
                 to: sq("f6"),
-                placed: piece("S"),
+                placed: piece("+S"),
                 captured: Some(sq("f5")),
             }
         );
@@ -426,14 +426,14 @@ mod tests {
     fn victimless_sideways_step_stays_quiet() {
         // Same geometry with no `-` victim behind the skipped square: the
         // sideways step is an ordinary quiet move, no capture is invented.
-        let p = pos("7k^/8/6S1/8/8/8/8/K^7 / C/c");
+        let p = pos("7k^/8/6+S1/8/8/8/8/K^7 / C/c");
         let effect = resolve(&p, &board_move("g6", "f6")).expect("legal");
         assert_eq!(
             effect,
             Effect::Board {
                 from: sq("g6"),
                 to: sq("f6"),
-                placed: piece("S"),
+                placed: piece("+S"),
                 captured: None,
             }
         );

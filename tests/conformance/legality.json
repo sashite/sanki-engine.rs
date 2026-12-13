@@ -730,7 +730,7 @@
 		{
 			"id": "legality.insufficiency-mixed-king-vs-king",
 			"note": "insufficient (chess against xiongqi) — once only the two Kings remain, the game is drawn",
-			"position": "4k^3/8/8/8/8/8/8/3r-K^3 / W/c",
+			"position": "4+k^3/8/8/8/8/8/8/3r-K^3 / W/c",
 			"move": ["e1", "d1", null],
 			"legal": true,
 			"result": "4k^3/8/8/8/8/8/8/3K^4 r/ c/W",
@@ -766,105 +766,105 @@
 		{
 			"id": "legality.xiongqi-lateral-en-passant-capture",
 			"note": "the Soldier's sideways step onto the skipped square captures the Pawn that has just double-stepped",
-			"position": "k^7/8/6S1/5-p2/8/8/8/4K^3 / C/w",
+			"position": "k^7/8/6+S1/5-p2/8/8/8/4K^3 / C/w",
 			"move": ["g6", "f6", null],
 			"legal": true,
-			"result": "k^7/8/5S2/8/8/8/8/4K^3 p/ w/C",
+			"result": "k^7/8/5+S2/8/8/8/8/4K^3 p/ w/C",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.xiongqi-lateral-ep-exposing-own-royal-is-illegal",
 			"note": "crafted marker: the capture would open the Bishop's diagonal on the Soldier's own King (LeavesRoyalInCheck)",
-			"position": "k^1b5/8/6S1/5-p2/8/7K^/8/8 / C/w",
+			"position": "k^1b5/8/6+S1/5-p2/8/7K^/8/8 / C/w",
 			"move": ["g6", "f6", null],
 			"legal": false
 		},
 		{
 			"id": "legality.xiongqi-lateral-step-beside-an-unmarked-pawn-is-quiet",
 			"note": "without the marker the same step is a quiet move: the Pawn stays, and still closes the diagonal",
-			"position": "k^1b5/8/6S1/5p2/8/7K^/8/8 / C/w",
+			"position": "k^1b5/8/6+S1/5p2/8/7K^/8/8 / C/w",
 			"move": ["g6", "f6", null],
 			"legal": true,
-			"result": "k^1b5/8/5S2/5p2/8/7K^/8/8 / w/C",
+			"result": "k^1b5/8/5+S2/5p2/8/7K^/8/8 / w/C",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.ep-canonicality-safe-capture-sets-the-marker",
 			"note": "the double-stepping Pawn is marked when a Soldier beside the skipped square may legally take it",
-			"position": "4k^3/8/8/8/8/3s4/4+P3/K^7 / W/c",
+			"position": "4k^3/8/8/8/8/3+s4/4+P3/K^7 / W/c",
 			"move": ["e2", "e4", null],
 			"legal": true,
-			"result": "4k^3/8/8/8/4-P3/3s4/8/K^7 / c/W",
+			"result": "4k^3/8/8/8/4-P3/3+s4/8/K^7 / c/W",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.ep-canonicality-marked-sideways-step-is-the-capture",
 			"note": "the Soldier steps sideways onto the skipped square, and the Pawn one rank beyond leaves the board for the xiongqi hand",
-			"position": "4k^3/8/8/8/4-P3/3s4/8/K^7 / c/W",
+			"position": "4k^3/8/8/8/4-P3/3+s4/8/K^7 / c/W",
 			"move": ["d3", "e3", null],
 			"legal": true,
-			"result": "4k^3/8/8/8/8/4s3/8/K^7 /P W/c",
+			"result": "4k^3/8/8/8/8/4+s3/8/K^7 /P W/c",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.ep-canonicality-window-closes-after-one-ply",
 			"note": "the capture is available on the next ply only: any other move clears the marker",
-			"position": "4k^3/8/8/8/4-P3/3s4/8/K^7 / c/W",
+			"position": "4k^3/8/8/8/4-P3/3+s4/8/K^7 / c/W",
 			"move": ["e8", "f8", null],
 			"legal": true,
-			"result": "5k^2/8/8/8/4P3/3s4/8/K^7 / W/c",
+			"result": "5k^2/8/8/8/4P3/3+s4/8/K^7 / W/c",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.ep-canonicality-no-soldier-on-the-skipped-rank-no-marker",
 			"note": "a Soldier beside the landing square takes the Pawn by an ordinary capture: the double step opens no window",
-			"position": "4k^3/8/8/8/3s4/8/4+P3/K^7 / W/c",
+			"position": "4k^3/8/8/8/3+s4/8/4+P3/K^7 / W/c",
 			"move": ["e2", "e4", null],
 			"legal": true,
-			"result": "4k^3/8/8/8/3sP3/8/8/K^7 / c/W",
+			"result": "4k^3/8/8/8/3+sP3/8/8/K^7 / c/W",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.ep-canonicality-capturer-vacation-withholds-the-marker",
 			"note": "the Soldier is pinned on its file: its capture would be illegal, so the Pawn is not marked",
-			"position": "3k^4/8/8/8/8/3s4/4+P3/K^2R4 / W/c",
+			"position": "3k^4/8/8/8/8/3+s4/4+P3/K^2R4 / W/c",
 			"move": ["e2", "e4", null],
 			"legal": true,
-			"result": "3k^4/8/8/8/4P3/3s4/8/K^2R4 / c/W",
+			"result": "3k^4/8/8/8/4P3/3+s4/8/K^2R4 / c/W",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.ep-canonicality-pinned-soldier-sideways-step-is-illegal",
 			"note": "the pinned Soldier may not step aside at all (LeavesRoyalInCheck)",
-			"position": "3k^4/8/8/8/4P3/3s4/8/K^2R4 / c/W",
+			"position": "3k^4/8/8/8/4P3/3+s4/8/K^2R4 / c/W",
 			"move": ["d3", "e3", null],
 			"legal": false
 		},
 		{
 			"id": "legality.ep-canonicality-pinned-soldier-captures-along-the-pin",
 			"note": "the pinned Soldier still captures straight ahead, along the pin",
-			"position": "3k^4/8/8/8/4P3/3s4/3Q4/K^7 / c/W",
+			"position": "3k^4/8/8/8/4P3/3+s4/3Q4/K^7 / c/W",
 			"move": ["d3", "d2", null],
 			"legal": true,
-			"result": "3k^4/8/8/8/4P3/8/3s4/K^7 /Q W/c",
+			"result": "3k^4/8/8/8/4P3/8/3+s4/K^7 /Q W/c",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.ep-canonicality-victim-removal-withholds-the-marker",
 			"note": "Soldier and Pawn would both leave the Bishop's diagonal: the capture is illegal, so the Pawn is not marked",
-			"position": "8/8/6k^1/8/8/3s4/4+P3/K^B6 / W/c",
+			"position": "8/8/6k^1/8/8/3+s4/4+P3/K^B6 / W/c",
 			"move": ["e2", "e4", null],
 			"legal": true,
-			"result": "8/8/6k^1/8/4P3/3s4/8/K^B6 / c/W",
+			"result": "8/8/6k^1/8/4P3/3+s4/8/K^B6 / c/W",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.ep-canonicality-unmarked-sideways-step-is-quiet",
 			"note": "the unmarked Pawn stays: the Soldier's step onto the skipped square is quiet, the Pawn still closing the diagonal",
-			"position": "8/8/6k^1/8/4P3/3s4/8/K^B6 / c/W",
+			"position": "8/8/6k^1/8/4P3/3+s4/8/K^B6 / c/W",
 			"move": ["d3", "e3", null],
 			"legal": true,
-			"result": "8/8/6k^1/8/4P3/4s3/8/K^B6 / W/c",
+			"result": "8/8/6k^1/8/4P3/4+s3/8/K^B6 / W/c",
 			"status": "ongoing"
 		},
 		{
@@ -970,7 +970,7 @@
 		{
 			"id": "legality.xiongqi-empress-diagonal-slide-cannot-jump",
 			"note": "the Empress's slide is blocked like a Bishop's (IllegalDestination)",
-			"position": "k^7/8/8/8/8/5s2/8/3EK^3 / C/c",
+			"position": "k^7/8/8/8/8/5+s2/8/3EK^3 / C/c",
 			"move": ["d1", "g4", null],
 			"legal": false
 		},
@@ -1073,7 +1073,7 @@
 		{
 			"id": "legality.xiongqi-horse-takes-at-the-end-of-its-leap",
 			"note": "the Horse captures where it lands",
-			"position": "k^7/8/8/8/8/2s5/8/1H2K^3 / C/c",
+			"position": "k^7/8/8/8/8/2+s5/8/1H2K^3 / C/c",
 			"move": ["b1", "c3", null],
 			"legal": true,
 			"result": "k^7/8/8/8/8/2H5/8/4K^3 s/ c/C",
@@ -1109,10 +1109,10 @@
 		{
 			"id": "legality.xiongqi-cannon-screen-may-be-its-own-piece",
 			"note": "the screen is a piece of either side",
-			"position": "7k^/1h6/8/1S6/8/8/1C6/4K^3 / C/c",
+			"position": "7k^/1h6/8/1+S6/8/8/1C6/4K^3 / C/c",
 			"move": ["b2", "b7", null],
 			"legal": true,
-			"result": "7k^/1C6/8/1S6/8/8/8/4K^3 h/ c/C",
+			"result": "7k^/1C6/8/1+S6/8/8/8/4K^3 h/ c/C",
 			"status": "ongoing"
 		},
 		{
@@ -1125,17 +1125,17 @@
 		{
 			"id": "legality.xiongqi-cannon-does-not-capture-over-two-screens",
 			"note": "two pieces between are one too many (IllegalDestination)",
-			"position": "7k^/1h6/1s6/1S6/8/8/1C6/4K^3 / C/c",
+			"position": "7k^/1h6/1s6/1+S6/8/8/1C6/4K^3 / C/c",
 			"move": ["b2", "b7", null],
 			"legal": false
 		},
 		{
 			"id": "legality.xiongqi-cannon-takes-the-first-piece-beyond-its-screen",
 			"note": "beyond its screen the Cannon takes the first piece it meets",
-			"position": "7k^/1h6/1s6/1S6/8/8/1C6/4K^3 / C/c",
+			"position": "7k^/1h6/1s6/1+S6/8/8/1C6/4K^3 / C/c",
 			"move": ["b2", "b6", null],
 			"legal": true,
-			"result": "7k^/1h6/1C6/1S6/8/8/8/4K^3 s/ c/C",
+			"result": "7k^/1h6/1C6/1+S6/8/8/8/4K^3 s/ c/C",
 			"status": "ongoing"
 		},
 		{
@@ -1178,7 +1178,7 @@
 		{
 			"id": "legality.xiongqi-soldier-captures-straight-ahead",
 			"note": "the Soldier captures as it moves: straight forward",
-			"position": "7k^/8/8/8/4s3/4S3/8/4K^3 / C/c",
+			"position": "7k^/8/8/8/4+s3/4S3/8/4K^3 / C/c",
 			"move": ["e3", "e4", null],
 			"legal": true,
 			"result": "7k^/8/8/8/4S3/8/8/4K^3 s/ c/C",
@@ -1194,42 +1194,42 @@
 		{
 			"id": "legality.xiongqi-soldier-sideways-after-crossing-is-legal",
 			"note": "across the river — ranks 5 to 8 for the first player — the Soldier also steps one square sideways",
-			"position": "7k^/8/8/3S4/8/8/8/4K^3 / C/c",
+			"position": "7k^/8/8/3+S4/8/8/8/4K^3 / C/c",
 			"move": ["d5", "c5", null],
 			"legal": true,
-			"result": "7k^/8/8/2S5/8/8/8/4K^3 / c/C",
+			"result": "7k^/8/8/2+S5/8/8/8/4K^3 / c/C",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.xiongqi-soldier-captures-sideways-after-crossing",
 			"note": "across the river the Soldier captures sideways too",
-			"position": "7k^/8/8/2hS4/8/8/8/4K^3 / C/c",
+			"position": "7k^/8/8/2h+S4/8/8/8/4K^3 / C/c",
 			"move": ["d5", "c5", null],
 			"legal": true,
-			"result": "7k^/8/8/2S5/8/8/8/4K^3 h/ c/C",
+			"result": "7k^/8/8/2+S5/8/8/8/4K^3 h/ c/C",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.xiongqi-soldier-never-captures-diagonally",
 			"note": "the Soldier never moves nor captures diagonally (IllegalDestination)",
-			"position": "7k^/8/4s3/3S4/8/8/8/4K^3 / C/c",
+			"position": "7k^/8/4s3/3+S4/8/8/8/4K^3 / C/c",
 			"move": ["d5", "e6", null],
 			"legal": false
 		},
 		{
 			"id": "legality.xiongqi-soldier-never-moves-backward",
 			"note": "the Soldier never moves backward (IllegalDestination)",
-			"position": "7k^/8/8/3S4/8/8/8/4K^3 / C/c",
+			"position": "7k^/8/8/3+S4/8/8/8/4K^3 / C/c",
 			"move": ["d5", "d4", null],
 			"legal": false
 		},
 		{
 			"id": "legality.xiongqi-second-player-river-is-ranks-1-to-4",
 			"note": "the second player's Soldier has crossed on ranks 4 to 1",
-			"position": "4k^3/8/8/8/3s4/8/8/7K^ / c/C",
+			"position": "4k^3/8/8/8/3+s4/8/8/7K^ / c/C",
 			"move": ["d4", "c4", null],
 			"legal": true,
-			"result": "4k^3/8/8/8/2s5/8/8/7K^ / C/c",
+			"result": "4k^3/8/8/8/2+s5/8/8/7K^ / C/c",
 			"status": "ongoing"
 		},
 		{
@@ -1242,7 +1242,7 @@
 		{
 			"id": "legality.xiongqi-soldier-promotes-to-chariot",
 			"note": "a Soldier move that ends on the last rank may promote — to the Chariot",
-			"position": "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d7", "d8", "chariot"],
 			"legal": true,
 			"result": "3R4/8/7k^/8/8/8/8/4K^3 / c/C",
@@ -1251,7 +1251,7 @@
 		{
 			"id": "legality.xiongqi-soldier-promotes-to-horse",
 			"note": "a Soldier move that ends on the last rank may promote — to the Horse",
-			"position": "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d7", "d8", "horse"],
 			"legal": true,
 			"result": "3H4/8/7k^/8/8/8/8/4K^3 / c/C",
@@ -1260,7 +1260,7 @@
 		{
 			"id": "legality.xiongqi-soldier-promotes-to-bear",
 			"note": "a Soldier move that ends on the last rank may promote — to the Bear",
-			"position": "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d7", "d8", "bear"],
 			"legal": true,
 			"result": "3B4/8/7k^/8/8/8/8/4K^3 / c/C",
@@ -1269,7 +1269,7 @@
 		{
 			"id": "legality.xiongqi-soldier-promotes-to-empress",
 			"note": "a Soldier move that ends on the last rank may promote — to the Empress",
-			"position": "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d7", "d8", "empress"],
 			"legal": true,
 			"result": "3E4/8/7k^/8/8/8/8/4K^3 / c/C",
@@ -1278,44 +1278,44 @@
 		{
 			"id": "legality.xiongqi-soldier-declines-its-promotion",
 			"note": "the promotion is an option: without an actor the Soldier reaches the last rank and stays a Soldier",
-			"position": "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d7", "d8", null],
 			"legal": true,
-			"result": "3S4/8/7k^/8/8/8/8/4K^3 / c/C",
+			"result": "3+S4/8/7k^/8/8/8/8/4K^3 / c/C",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.xiongqi-soldier-promotion-to-cannon-is-illegal",
 			"note": "no Soldier becomes a Cannon (IllegalPromotion)",
-			"position": "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d7", "d8", "cannon"],
 			"legal": false
 		},
 		{
 			"id": "legality.xiongqi-soldier-promotion-to-king-is-illegal",
 			"note": "no Soldier becomes a King (IllegalPromotion)",
-			"position": "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d7", "d8", "king"],
 			"legal": false
 		},
 		{
 			"id": "legality.xiongqi-soldier-promotion-to-soldier-is-illegal",
 			"note": "declining is an absent actor, never the Soldier's own name (IllegalPromotion)",
-			"position": "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d7", "d8", "soldier"],
 			"legal": false
 		},
 		{
 			"id": "legality.xiongqi-soldier-promotion-to-a-chess-piece-is-illegal",
 			"note": "the targets are xiongqi's: the chess Knight's name is none of them (IllegalPromotion)",
-			"position": "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d7", "d8", "knight"],
 			"legal": false
 		},
 		{
 			"id": "legality.xiongqi-soldier-promotes-later-along-the-last-rank",
 			"note": "a Soldier that declined promotes by a later move along the last rank",
-			"position": "3S4/8/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "3+S4/8/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d8", "e8", "empress"],
 			"legal": true,
 			"result": "4E3/8/7k^/8/8/8/8/4K^3 / c/C",
@@ -1324,23 +1324,23 @@
 		{
 			"id": "legality.xiongqi-soldier-declines-again-along-the-last-rank",
 			"note": "each move along the last rank is an option again: the Soldier may decline once more",
-			"position": "3S4/8/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "3+S4/8/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d8", "c8", null],
 			"legal": true,
-			"result": "2S5/8/7k^/8/8/8/8/4K^3 / c/C",
+			"result": "2+S5/8/7k^/8/8/8/8/4K^3 / c/C",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.xiongqi-soldier-on-the-last-rank-moves-sideways-only",
 			"note": "on the last rank the Soldier has its sideways steps and nothing else (IllegalDestination)",
-			"position": "3S4/8/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "3+S4/8/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d8", "d7", null],
 			"legal": false
 		},
 		{
 			"id": "legality.xiongqi-soldier-promotes-on-a-sideways-capture-along-the-last-rank",
 			"note": "a sideways capture along the last rank may promote too",
-			"position": "3Sh3/8/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "3+Sh3/8/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d8", "e8", "chariot"],
 			"legal": true,
 			"result": "4R3/8/7k^/8/8/8/8/4K^3 h/ c/C",
@@ -1349,7 +1349,7 @@
 		{
 			"id": "legality.xiongqi-soldier-names-no-piece-off-the-last-rank",
 			"note": "a move that does not end on the last rank carries no actor (IllegalPromotion)",
-			"position": "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+			"position": "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
 			"move": ["d7", "c7", "empress"],
 			"legal": false
 		},
@@ -1363,7 +1363,7 @@
 		{
 			"id": "legality.xiongqi-second-player-promotes-on-rank-1",
 			"note": "the second player's last rank is rank 1",
-			"position": "4k^3/8/8/8/8/8/3s4/7K^ / c/C",
+			"position": "4k^3/8/8/8/8/8/3+s4/7K^ / c/C",
 			"move": ["d2", "d1", "horse"],
 			"legal": true,
 			"result": "4k^3/8/8/8/8/8/8/3h3K^ / C/c",
@@ -1494,7 +1494,7 @@
 			"position": "3k^4/8/8/8/8/P7/8/4K^3 / c/W",
 			"move": ["d8", "e8", null],
 			"legal": true,
-			"result": "4k^3/8/8/8/8/P7/8/4-K^3 / W/c",
+			"result": "4+k^3/8/8/8/8/P7/8/4-K^3 / W/c",
 			"status": "ongoing"
 		},
 		{
@@ -1503,7 +1503,7 @@
 			"position": "8/8/k^7/7K^/8/2P5/8/8 / c/W",
 			"move": ["a6", "a5", null],
 			"legal": true,
-			"result": "8/8/8/k^6-K^/8/2P5/8/8 / W/c",
+			"result": "8/8/8/+k^6-K^/8/2P5/8/8 / W/c",
 			"status": "ongoing"
 		},
 		{
@@ -1528,7 +1528,7 @@
 			"position": "4k^3/8/8/4c3/8/8/8/4K^3 / c/W",
 			"move": ["e5", "a5", null],
 			"legal": true,
-			"result": "4k^3/8/8/c7/8/8/8/4-K^3 / W/c",
+			"result": "4+k^3/8/8/c7/8/8/8/4-K^3 / W/c",
 			"status": "ongoing"
 		},
 		{
@@ -1537,13 +1537,13 @@
 			"position": "4k^3/8/8/4h3/8/8/8/4K^3 / c/W",
 			"move": ["e5", "c4", null],
 			"legal": true,
-			"result": "4k^3/8/8/8/2h5/8/8/4-K^3 / W/c",
+			"result": "4+k^3/8/8/8/2h5/8/8/4-K^3 / W/c",
 			"status": "ongoing"
 		},
 		{
 			"id": "legality.face-parried-by-interposing",
 			"note": "the face is parried by interposing a piece",
-			"position": "4k^3/8/8/R7/8/8/8/4-K^3 / W/c",
+			"position": "4+k^3/8/8/R7/8/8/8/4-K^3 / W/c",
 			"move": ["a5", "e5", null],
 			"legal": true,
 			"result": "4-k^3/8/8/4R3/8/8/8/4K^3 / c/W",
@@ -1552,7 +1552,7 @@
 		{
 			"id": "legality.face-parried-by-stepping-off-the-line",
 			"note": "the face is parried by stepping off the line",
-			"position": "4k^3/8/8/R7/8/8/8/4-K^3 / W/c",
+			"position": "4+k^3/8/8/R7/8/8/8/4-K^3 / W/c",
 			"move": ["e1", "d1", null],
 			"legal": true,
 			"result": "4k^3/8/8/R7/8/8/8/3K^4 / c/W",
@@ -1561,7 +1561,7 @@
 		{
 			"id": "legality.face-stepping-along-the-line-stays-in-check",
 			"note": "a step along the line leaves the King faced (LeavesRoyalInCheck)",
-			"position": "4k^3/8/8/R7/8/8/8/4-K^3 / W/c",
+			"position": "4+k^3/8/8/R7/8/8/8/4-K^3 / W/c",
 			"move": ["e1", "e2", null],
 			"legal": false
 		},
@@ -1593,7 +1593,7 @@
 		{
 			"id": "legality.face-forbids-castling-out-of-check",
 			"note": "the chess King faced on its own square is in check, and does not castle (IllegalCastling)",
-			"position": "4k^3/8/8/8/8/8/8/-R3-K^2-R / W/c",
+			"position": "4+k^3/8/8/8/8/8/8/-R3-K^2-R / W/c",
 			"move": ["e1", "g1", null],
 			"legal": false
 		},
@@ -1755,6 +1755,112 @@
 			"note": "nor the chess player's (IllegalDrop)",
 			"position": "4k^3/8/8/8/8/8/8/K^7 c/ W/c",
 			"move": [null, "d4", "cannon"],
+			"legal": false
+		},
+		{
+			"id": "legality.river-marker-set-on-the-ply-that-crosses",
+			"note": "the Soldier that crosses the river is written +S from that ply on: the token changes where the gameplay does",
+			"position": "7k^/8/8/8/3S4/8/8/4K^3 / C/c",
+			"move": ["d4", "d5", null],
+			"legal": true,
+			"result": "7k^/8/8/3+S4/8/8/8/4K^3 / c/C",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.river-marker-second-player-crosses-onto-rank-4",
+			"note": "the second player's river is the mirror: its Soldier is written +s from rank 4 down",
+			"position": "4k^3/8/8/3s4/8/8/8/7K^ / c/C",
+			"move": ["d5", "d4", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/3+s4/8/8/7K^ / C/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.river-marker-set-against-chess",
+			"note": "the river is the Soldier's, whoever the opponent: against chess too the Soldier that crosses is written +S",
+			"position": "4k^3/8/8/8/3S4/8/8/K^7 / C/w",
+			"move": ["d4", "d5", null],
+			"legal": true,
+			"result": "4k^3/8/8/3+S4/8/8/8/K^7 / w/C",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.river-marker-not-set-before-the-river",
+			"note": "a Soldier that steps forward on its own side of the river stays S",
+			"position": "7k^/8/8/8/8/3S4/8/4K^3 / C/c",
+			"move": ["d3", "d4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/3S4/8/8/4K^3 / c/C",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.river-marker-kept-on-a-sideways-step",
+			"note": "past the river the marker stays, whichever way the Soldier steps",
+			"position": "7k^/8/3+S4/8/8/8/8/4K^3 / C/c",
+			"move": ["d6", "e6", null],
+			"legal": true,
+			"result": "7k^/8/4+S3/8/8/8/8/4K^3 / c/C",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.river-marker-read-before-the-check",
+			"note": "the Soldier that crosses gives check sideways on that very ply: the river marker is recomposed first, and the check is read on +S",
+			"position": "8/8/8/2k^5/3S4/8/8/4K^3 / C/c",
+			"move": ["d4", "d5", null],
+			"legal": true,
+			"result": "8/8/8/2-k^+S4/8/8/8/4K^3 / c/C",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.river-marker-stripped-in-hand",
+			"note": "a Soldier taken past its river enters the hand bare: the marker said where it stood, and nothing is demoted",
+			"position": "7k^/8/8/8/R2+s4/8/8/4K^3 / C/c",
+			"move": ["a4", "d4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/3R4/8/8/4K^3 s/ c/C",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.river-marker-stripped-in-a-chess-hand",
+			"note": "against chess too the Soldier's + is stripped at capture: an inert s in the chess player's hand",
+			"position": "4k^3/8/8/8/3+s4/4P3/8/K^7 / W/c",
+			"move": ["e3", "d4", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/3P4/8/8/K^7 s/ c/W",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.royal-markers-side-to-move-bears-the-plus",
+			"note": "a position no legal play reaches — the xiongqi King faces the chess King and is itself attacked: one token, one marker, and the side to move decides. To move, the xiongqi King bears +; it steps out of the Rook's check and still gives the face",
+			"position": "4-k^3/8/8/8/8/8/8/r3+K^3 / C/w",
+			"move": ["e1", "e2", null],
+			"legal": true,
+			"result": "4-k^3/8/8/8/8/8/4+K^3/r7 / w/C",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.royal-markers-side-not-to-move-bears-the-minus",
+			"note": "the same board with the chess player to move: the xiongqi King, in check and facing, bears -; the chess King steps off the line",
+			"position": "4-k^3/8/8/8/8/8/8/r3-K^3 / w/C",
+			"move": ["e8", "d8", null],
+			"legal": true,
+			"result": "3k^4/8/8/8/8/8/8/r3-K^3 / C/w",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.royal-markers-two-xiongqi-kings-the-side-to-move-bears-the-plus",
+			"note": "two xiongqi Kings on an open file, which no legal play reaches: each is in check and each gives it; the King of the side to move bears +, the other -. The King to move steps off the line",
+			"position": "4-k^3/8/8/8/8/S7/8/4+K^3 / C/c",
+			"move": ["e1", "d1", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/8/S7/8/3K^4 / c/C",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.royal-markers-a-plus-king-is-in-check-all-the-same",
+			"note": "the marker is written, not read: the King that bears + by the side to move is in check, and a step along the line leaves it there (LeavesRoyalInCheck)",
+			"position": "4-k^3/8/8/8/8/S7/8/4+K^3 / C/c",
+			"move": ["e1", "e2", null],
 			"legal": false
 		}
 	]

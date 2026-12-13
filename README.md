@@ -148,8 +148,9 @@ use sashite_sanki_engine::domain::square::Square;
 use sashite_sanki_engine::movement::attack;
 use sashite_sanki_engine::position::Position;
 
-// Xiongqi (first) against chess: the two Kings on the open e-file.
-let faced = Position::parse("4-k^3/8/8/8/8/S7/8/4K^3 / w/C").expect("valid FEEN");
+// Xiongqi (first) against chess: the two Kings on the open e-file. The
+// position writes both ends of the face: `-k^` in check, `+K^` giving it.
+let faced = Position::parse("4-k^3/8/8/8/8/S7/8/4+K^3 / w/C").expect("valid FEEN");
 let variants = faced.variants();
 let king = Square::parse("e8").expect("valid square");
 
@@ -157,7 +158,19 @@ let king = Square::parse("e8").expect("valid square");
 assert!(!attack::is_attacked(king, Side::First, variants, |s| faced.piece_at(s)));
 assert!(attack::is_faced(king, Side::First, variants, |s| faced.piece_at(s)));
 assert!(attack::is_threatened(king, Side::First, variants, |s| faced.piece_at(s)));
+// The xiongqi King gives the face; the chess King, which has none, does not.
+let xiongqi_king = Square::parse("e1").expect("valid square");
+assert!(attack::gives_face(xiongqi_king, variants, |s| faced.piece_at(s)));
+assert!(!attack::gives_face(king, variants, |s| faced.piece_at(s)));
 ```
+
+Two xiongqi tokens bear a marker the position alone decides, recomposed after
+every ply: the King — `-K^` in check, `+K^` giving the check of the face —
+and the Soldier, written `+S` once past its river. The two are not read
+alike. A King's marker is never what decides a check: the relations are. The
+Soldier's is what its sideways step is listed under: a Soldier moves and
+attacks sideways as `+S`, and a position that writes `S` for a Soldier past
+its river — which no canonical position does — gives it no sideways step.
 
 ## Input formats
 

@@ -1,7 +1,7 @@
 //! Castling-rights marker (`+R` / `-R` / `R`) recomposition, for the variant
 //! that castles — the chess Rooks. Ōgi and xiongqi do not castle: an ōgi Rook
 //! bears no such marker (its `+R` is the Dragon), and a xiongqi Chariot bears
-//! no marker at all.
+//! no marker.
 //!
 //! A rook-class piece encodes its castling state in its prefix:
 //! - `R` — the right is **lost** (the Rook, or its royal, has moved) or was
@@ -80,7 +80,7 @@ pub fn recompose(position: &Position, effect: &Effect) -> Result<Position, Canon
         }
         // Castling markers live only on the rook-class pieces of a variant
         // that castles (the chess Rook). An ōgi Rook bears none: its `+R` is
-        // the Dragon, which is no Rook; a xiongqi Chariot bears none at all.
+        // the Dragon, which is no Rook; a xiongqi Chariot bears no marker.
         if Kind::of_piece(rook, variants) != Some(Kind::Rook)
             || !variants.variant_of_piece(rook).castles()
         {

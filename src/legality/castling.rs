@@ -421,7 +421,7 @@ mod tests {
             ("h1", "+R"),
             ("f8", "c"),
             ("f5", "P"),
-            ("f3", "s"),
+            ("f3", "+s"),
         ]);
         assert!(castle_against_xiongqi("g1", &b).is_some());
         // A Horse with an empty leg (h3 → g1 through h2), and with its leg

@@ -96,9 +96,10 @@ fn promotion_actors(variant: Variant) -> &'static [&'static str] {
 
 /// The squares of the royals of `by` that have the face, read from its
 /// definition (*Kernel — Sanki* §I.3, A1′) without the engine: a piece of
-/// `by` bearing `^`, of the letter `K`, in a xiongqi camp. (A token no table
-/// lists — `+K^` — is no piece, and has no face; a derived one between two
-/// styles is listed by neither table.)
+/// `by` bearing `^`, of the letter `K`, in a xiongqi camp, whatever its state
+/// marker — `K^`, `-K^` in check, `+K^` giving the check of the face. (A
+/// derived one between two styles is listed by neither table, and has no
+/// face.)
 fn face_royals(by: Side, position: &Position) -> Vec<Square> {
     Square::all()
         .filter(|&from| {
@@ -110,7 +111,6 @@ fn face_royals(by: Side, position: &Position) -> Vec<Square> {
             piece.belongs_to(by)
                 && piece.is_royal()
                 && piece.kind_letter() == 'K'
-                && !piece.is_enhanced()
                 && position.variant_of(by) == Variant::Xiongqi
                 && !foreign
         })
@@ -413,8 +413,8 @@ fn every_kind_of_every_variant_has_entries() {
                 "J:+B", "J:R", "J:+R", "J:F", "J:+F", "j:k^", "j:-k^", "j:+g", "j:f", "j:+f",
             ],
             Variant::Xiongqi => &[
-                "C:K^", "C:-K^", "C:E", "C:R", "C:B", "C:H", "C:C", "C:S", "c:k^", "c:-k^", "c:e",
-                "c:r", "c:b", "c:h", "c:c", "c:s",
+                "C:K^", "C:-K^", "C:+K^", "C:E", "C:R", "C:B", "C:H", "C:C", "C:S", "C:+S", "c:k^",
+                "c:-k^", "c:+k^", "c:e", "c:r", "c:b", "c:h", "c:c", "c:s", "c:+s",
             ],
         };
         for key in expected {
@@ -434,13 +434,14 @@ fn every_kind_of_every_variant_has_entries() {
         let held = !key.contains('+') && !key.contains('^');
         assert_eq!(sources.contains_key("*"), held, "{key}");
     }
-    // Xiongqi: the King plain and in check, and six pieces, for two sides —
-    // and nothing else: no General, no Knight, no state on any piece but the
-    // King's `-`.
+    // Xiongqi: the King plain, in check and giving the check of the face,
+    // the Soldier before and past its river, and five pieces, for two sides
+    // — and nothing else: no General, no Knight, no state on any other
+    // piece, and no `-` on the Soldier.
     let xiongqi = ggn::document(Variant::Xiongqi);
-    assert_eq!(xiongqi.len(), 2 * (2 + 6));
+    assert_eq!(xiongqi.len(), 2 * (3 + 2 + 5));
     for gone in [
-        "C:G^", "C:N", "C:+R", "C:-R", "C:+S", "C:-S", "c:g^", "c:-s",
+        "C:G^", "C:N", "C:+R", "C:-R", "C:+E", "C:+C", "C:-S", "c:g^", "c:-s", "c:+h",
     ] {
         assert!(!xiongqi.contains_key(gone), "{gone}");
     }
@@ -465,9 +466,15 @@ enum Disguise {
     Alien,
     /// Give the token markers no rule produces on that piece: a state on a
     /// piece that has none (in chess, anything but a royal, a Rook or a Pawn;
-    /// in xiongqi, anything but a royal; in ōgi, the state `-` on anything
-    /// but the King), the enhanced state on a royal, the terminal marker `^`
-    /// on a non-royal, or a royal stripped of it.
+    /// in xiongqi, anything but a royal or a Soldier, and the state `-` on a
+    /// Soldier; in ōgi, the state `-` on anything but the King), the enhanced
+    /// state on a chess or an ōgi royal, the terminal marker `^` on a
+    /// non-royal, or a royal stripped of it. And, in a xiongqi camp, the
+    /// markers no rule produces *there*: the river marker a Soldier's rank
+    /// does not give it — set before the river, missing past it —, and the
+    /// `+` of a King that faces no one, or none on one that does. Those are
+    /// tokens the table lists, on squares where no canonical position shows
+    /// them: the documents and the engine read the token, not the square.
     Remark,
 }
 
@@ -562,8 +569,10 @@ fn disguise_field(
                 // The pieces whose state a rule sets. In chess: a Rook
                 // (castling right) and a Pawn (double step, en passant), both
                 // states. In ōgi: every piece but the King, the state `+`
-                // alone (its promotion). In xiongqi: none. And the royal of
-                // every variant, diminished when in check.
+                // alone (its promotion). In xiongqi: the Soldier, the state
+                // `+` alone (its river crossed). And the royal of every
+                // variant, diminished when in check — the xiongqi King
+                // enhanced, too, when it gives the check of the face.
                 let camp = if c.is_ascii_uppercase() {
                     variants.0
                 } else {
@@ -572,14 +581,26 @@ fn disguise_field(
                 let ogi = camp == Variant::Ogi;
                 let stateful =
                     !hand && camp == Variant::Chess && matches!(c.to_ascii_uppercase(), 'R' | 'P');
+                let soldier = !hand && camp == Variant::Xiongqi && c.eq_ignore_ascii_case(&'S');
+                // The stale form of a marker of position: `+` where the
+                // token has none, none where it has one.
+                let toggled = if state == Some('+') { None } else { Some('+') };
                 if royal {
                     if rng.next() % 2 == 0 {
                         royal = false;
+                    } else if camp == Variant::Xiongqi {
+                        state = toggled;
                     } else {
                         state = Some('+');
                     }
                 } else if stateful || rng.next() % 3 == 0 {
                     royal = true;
+                } else if soldier {
+                    state = if rng.next() % 2 == 0 {
+                        Some('-')
+                    } else {
+                        toggled
+                    };
                 } else if ogi && !hand {
                     state = Some('-');
                 } else {
@@ -608,7 +629,9 @@ fn disguise_field(
 ///   pairings yet; the piece it spells between two variants of one style;
 /// - a letter outside its camp's vocabulary;
 /// - a letter of the vocabulary under markers no rule produces on that piece
-///   (`+Q`, `N^`, a royal without its `^`).
+///   (`+Q`, `N^`, a royal without its `^`);
+/// - in a xiongqi camp, a token the table lists where no canonical position
+///   shows it: `+S` before the river, `S` past it, `+K^` facing no one.
 ///
 /// Whatever such a token stands for, the legal set and the attack relation the
 /// engine computes are the ones the documents give: it moves, attacks, castles

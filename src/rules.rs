@@ -71,8 +71,9 @@ pub const fn initial_fragments(variant: Variant, against: Variant) -> (&'static 
         }
         // Sixteen pieces on three ranks, the same against every opponent,
         // and no marker on any of them (`rules-of-xiongqi.md` § Initial
-        // Setup): six Soldiers on the third rank, the b- and g-files open
-        // before the Cannons.
+        // Setup): six Soldiers on the third rank — before their river —,
+        // the b- and g-files open before the Cannons, and no royal in check
+        // or faced.
         (Variant::Xiongqi, _) => ("S1SSSS1S/1C4C1/RHBEK^BHR", "rhbek^bhr/1c4c1/s1ssss1s"),
     }
 }
@@ -124,7 +125,10 @@ pub const fn variant_name(variant: Variant) -> &'static str {
 /// each pairing, where it differs (ōgi's Gold General promoted from the start
 /// in a mixed pairing), is in [`pairings`]. `foot_soldier.letter` is the class
 /// the move limit reads, for every variant; `foot_soldier.home_rank` is the
-/// rank of the double step, for the variant that has one — chess. `face`
+/// rank of the double step, for the variant that has one — chess;
+/// `foot_soldier.river` lists the ranks past the river per seat, for the
+/// variant whose foot-soldier crosses one — xiongqi: the ranks on which it
+/// bears `+` (*Kernel — Sanki* §I.7, A3′). `face`
 /// lists the letters of the royals that have the face (*Kernel — Sanki* §I.3,
 /// A1′): the xiongqi King, no other. `promotion.kind` names the rule
 /// (*Kernel — Sanki* §I.4): `last_rank` — mandatory on arrival on the last
@@ -200,7 +204,10 @@ pub fn variant_entry(variant: Variant, ggn_digest: &str) -> Value {
             },
             "ggn": ggn_digest,
             "initial": { "first": initial.0, "second": initial.1 },
-            "foot_soldier": { "letter": "S" },
+            "foot_soldier": {
+                "letter": "S",
+                "river": { "first": [5, 6, 7, 8], "second": [4, 3, 2, 1] }
+            },
             "face": face,
             "promotion": {
                 "kind": "last_rank_optional",
@@ -673,6 +680,53 @@ mod tests {
                     ranks.contains(&rank),
                     "{seat} rank {rank}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn the_river_is_published_where_a_foot_soldier_crosses_one() {
+        let m = sample();
+        for variant in [Variant::Chess, Variant::Ogi, Variant::Xiongqi] {
+            let foot_soldier = &m["variants"][variant_name(variant)]["foot_soldier"];
+            assert_eq!(
+                foot_soldier.get("river").is_some(),
+                variant.crosses_river(),
+                "{variant:?}"
+            );
+            let Some(river) = foot_soldier.get("river") else {
+                continue;
+            };
+            for (seat, side) in [("first", Side::First), ("second", Side::Second)] {
+                let ranks: Vec<u64> = river[seat]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|r| r.as_u64().unwrap())
+                    .collect();
+                // Half the board, from the rank next to the river to the last
+                // rank.
+                let expected: &[u64] = if side == Side::First {
+                    &[5, 6, 7, 8]
+                } else {
+                    &[4, 3, 2, 1]
+                };
+                assert_eq!(ranks, expected, "{seat}");
+                for rank in 1..=8_u64 {
+                    let square = crate::domain::square::Square::parse(&format!("a{rank}")).unwrap();
+                    assert_eq!(
+                        variant.past_river(side, square),
+                        ranks.contains(&rank),
+                        "{seat} rank {rank}"
+                    );
+                }
+            }
+        }
+        // No river elsewhere: no square is past one.
+        for variant in [Variant::Chess, Variant::Ogi] {
+            for square in crate::domain::square::Square::all() {
+                assert!(!variant.past_river(Side::First, square));
+                assert!(!variant.past_river(Side::Second, square));
             }
         }
     }

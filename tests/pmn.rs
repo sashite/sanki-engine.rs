@@ -48,8 +48,9 @@ fn cased(piece: Piece) -> char {
 }
 
 /// Piece Identity without the transient state markers: in chess every state
-/// is transient (and a xiongqi piece bears none but its King's `-`); in ōgi
-/// the state `+` is the promotion, which is the piece.
+/// is transient, and in xiongqi every state is a marker of position (its
+/// King's `-` and `+`, its Soldier's `+`); in ōgi the state `+` is the
+/// promotion, which is the piece.
 fn identity(piece: Piece, variant: Variant) -> (char, bool, bool, bool) {
     (
         cased(piece),

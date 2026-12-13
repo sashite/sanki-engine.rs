@@ -6,7 +6,9 @@
 //! canonicality condition:
 //!
 //! 1. at least one opponent foot soldier is positioned to make the capture
-//!    (a chess Pawn diagonally, a xiongqi Soldier sideways), and
+//!    (a chess Pawn diagonally, a xiongqi Soldier past its river — `+S`,
+//!    which [`crate::canonicalize::river_marker`] has written before this
+//!    recomposition reads it — sideways), and
 //! 2. performing that capture would not leave the capturing player's royal in
 //!    check.
 //!
@@ -258,7 +260,7 @@ mod tests {
     fn marker_via_a_xiongqi_soldiers_sideways_capture() {
         // Chess Pawn f2→f4; a xiongqi Soldier on e3 (the skipped square's
         // rank, past its river) captures sideways e3→f3. Xiongqi to move.
-        let p = pos("7k^/8/8/8/5P2/4s3/8/K^7 / c/W");
+        let p = pos("7k^/8/8/8/5P2/4+s3/8/K^7 / c/W");
         let after = recompose(&p, &double_step("f2", "f4", "P")).expect("recomposition");
         assert_eq!(
             token_at(&after, "f4"),
@@ -266,7 +268,7 @@ mod tests {
             "chess pawn capturable e.p. by the soldier"
         );
         // From the other side of the skipped square, too.
-        let p = pos("7k^/8/8/8/5P2/6s1/8/K^7 / c/W");
+        let p = pos("7k^/8/8/8/5P2/6+s1/8/K^7 / c/W");
         let after = recompose(&p, &double_step("f2", "f4", "P")).expect("recomposition");
         assert_eq!(token_at(&after, "f4"), Some("-P".to_owned()));
     }
@@ -277,10 +279,10 @@ mod tests {
         // sideways capture, not en passant; one behind the skipped square
         // moves forward onto it, and captures nothing.
         for feen in [
-            "7k^/8/8/8/4sP2/8/8/K^7 / c/W",
-            "7k^/8/8/8/5Ps1/8/8/K^7 / c/W",
+            "7k^/8/8/8/4+sP2/8/8/K^7 / c/W",
+            "7k^/8/8/8/5P+s1/8/8/K^7 / c/W",
             "7k^/8/8/5s2/5P2/8/8/K^7 / c/W",
-            "7k^/8/8/8/5P2/3s4/8/K^7 / c/W",
+            "7k^/8/8/8/5P2/3+s4/8/K^7 / c/W",
         ] {
             let after =
                 recompose(&pos(feen), &double_step("f2", "f4", "P")).expect("recomposition");
@@ -293,15 +295,17 @@ mod tests {
         // The Soldier on e3 alone stands between its King e8 and the Rook e1:
         // stepping aside onto f3 would expose the King. The capture is
         // illegal → no marker; the step itself is illegal too.
-        let p = pos("4k^3/8/8/8/5P2/4s3/8/K^3R3 / c/W");
+        let p = pos("4k^3/8/8/8/5P2/4+s3/8/K^3R3 / c/W");
         let after = recompose(&p, &double_step("f2", "f4", "P")).expect("recomposition");
         assert_eq!(token_at(&after, "f4"), Some("P".to_owned()));
     }
 
     #[test]
-    fn a_xiongqi_soldier_is_never_marked() {
+    fn a_xiongqi_soldier_is_never_marked_for_en_passant() {
         // The Soldier never double-steps: its one step forward, ending beside
-        // a chess Pawn, leaves it bare and the position as it was.
+        // a chess Pawn, opens no window — it never bears `-` — and leaves the
+        // position as it was (on rank 5 the second seat's Soldier stands
+        // before its river: no `+` either, which is `river_marker`'s).
         let p = pos("7k^/8/8/3Ps3/8/8/8/K^7 / W/c");
         let soldier_step = Effect::Board {
             from: sq("e6"),

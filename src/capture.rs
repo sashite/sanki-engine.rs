@@ -12,8 +12,10 @@
 //! the "Captures and Pieces in Hand" sections of the per-variant rules):
 //!
 //! 1. **Base form**: strip the state marker (`+`/`-`), case preserved. On a
-//!    chess piece the marker is a transient right (a xiongqi piece bears
-//!    none, its royal apart, which is never captured); on an ōgi piece
+//!    chess piece the marker is a transient right; on a xiongqi Soldier it
+//!    is the river crossed (`+S`) — the Soldier enters the hand bare, the
+//!    same piece, and nothing is demoted (its King's markers never reach a
+//!    hand: a royal is never captured); on an ōgi piece
 //!    `+` is the **promotion**, so that stripping it **demotes** the piece —
 //!    `+F` the Tokin to a Fu, `+R` the Dragon to a Rook, `+G` the Free Gold to
 //!    a Gold General (*Kernel — Sanki* §I.6, A2′). A promoted piece never
@@ -169,8 +171,10 @@ mod tests {
         check("R", va, "R");
         check("B", va, "B");
         check("N", va, "N");
-        // Ōgi takes a xiongqi piece -> ōgi Fu (droppable).
+        // Ōgi takes a xiongqi piece -> ōgi Fu (droppable) — the Soldier
+        // past its river, `+s`, like the one before it.
         check("s", va, "F");
+        check("+s", va, "F");
         check("r", va, "F");
         check("h", va, "F");
         check("b", va, "F");
@@ -186,6 +190,7 @@ mod tests {
         check("l", va, "l");
         check("E", va, "f"); // ōgi takes xiongqi piece -> lowercase ōgi Fu (droppable)
         check("S", va, "f");
+        check("+S", va, "f");
         check("R", va, "f");
     }
 
@@ -200,6 +205,9 @@ mod tests {
         for token in ["s", "r", "h", "b", "e", "c"] {
             check(token, va, token);
         }
+        // The Soldier past its river enters the hand bare: the `+` said
+        // where it stood, and a piece in hand stands nowhere.
+        check("+s", va, "s");
         // Xiongqi takes a chess piece -> identity, case kept, inert (case 2:
         // the transient markers stripped).
         check("+P", va, "P");
@@ -222,6 +230,7 @@ mod tests {
         for token in ["S", "R", "H", "B", "E", "C"] {
             check(token, va, token);
         }
+        check("+S", va, "S");
         check("+p", va, "p"); // xiongqi takes a chess piece -> identity, inert
         check("-p", va, "p");
         check("q", va, "q");
@@ -282,5 +291,9 @@ mod tests {
             let upper = token.to_uppercase();
             check(&upper, va, &upper);
         }
+        // The river marker is stripped, as any state marker is (A2′): the
+        // Soldier taken past its river is the Soldier taken before it.
+        check("+s", va, "s");
+        check("+S", va, "S");
     }
 }

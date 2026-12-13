@@ -3,9 +3,9 @@
 //!
 //! A game is drawn as soon as **the same position occurs three times** (not
 //! necessarily consecutively). A position's identity is its **canonical FEEN**,
-//! which encodes the board (including the `+P`/`-P`/`+R`/`-R`/`-K^` markers), both
-//! players' **hands**, and the **styles + active player**: two FEEN-identical
-//! positions are the same position.
+//! which encodes the board (including the `+P`/`-P`/`+R`/`-R`/`-K^` markers,
+//! and xiongqi's `+S` and `+K^`), both players' **hands**, and the **styles +
+//! active player**: two FEEN-identical positions are the same position.
 //!
 //! This module stays **representation-agnostic**: it operates on opaque,
 //! comparable position keys (`K: PartialEq`, typically the FEEN `String`s produced

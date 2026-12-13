@@ -459,43 +459,51 @@ mod tests {
                 false,
             ),
             // A xiongqi Soldier's forward move: a foot-soldier move.
-            ("8/8/7k^/3S4/8/8/8/4K^3 / C/c", "[\"d5\",\"d6\",null]", true),
+            (
+                "8/8/7k^/3+S4/8/8/8/4K^3 / C/c",
+                "[\"d5\",\"d6\",null]",
+                true,
+            ),
             // Its sideways step that neither captures nor promotes can be
             // stepped back: reversible — past the river…
             (
-                "8/8/7k^/3S4/8/8/8/4K^3 / C/c",
+                "8/8/7k^/3+S4/8/8/8/4K^3 / C/c",
                 "[\"d5\",\"c5\",null]",
                 false,
             ),
             // …and along the last rank, the promotion declined.
             (
-                "3S4/8/7k^/8/8/8/8/4K^3 / C/c",
+                "3+S4/8/7k^/8/8/8/8/4K^3 / C/c",
                 "[\"d8\",\"c8\",null]",
                 false,
             ),
             // A sideways capture: irreversible.
             (
-                "8/8/7k^/2hS4/8/8/8/4K^3 / C/c",
+                "8/8/7k^/2h+S4/8/8/8/4K^3 / C/c",
                 "[\"d5\",\"c5\",null]",
                 true,
             ),
             // A promotion taken along the last rank: irreversible.
             (
-                "3S4/8/7k^/8/8/8/8/4K^3 / C/c",
+                "3+S4/8/7k^/8/8/8/8/4K^3 / C/c",
                 "[\"d8\",\"c8\",\"bear\"]",
                 true,
             ),
             // The forward move onto the last rank, declined or not.
-            ("8/3S4/7k^/8/8/8/8/4K^3 / C/c", "[\"d7\",\"d8\",null]", true),
             (
-                "8/3S4/7k^/8/8/8/8/4K^3 / C/c",
+                "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
+                "[\"d7\",\"d8\",null]",
+                true,
+            ),
+            (
+                "8/3+S4/7k^/8/8/8/8/4K^3 / C/c",
                 "[\"d7\",\"d8\",\"horse\"]",
                 true,
             ),
             // The Soldier's en passant capture of a chess Pawn, a sideways
             // step onto an empty square: a capture.
             (
-                "7k^/8/6S1/5-p2/8/8/8/K^7 / C/w",
+                "7k^/8/6+S1/5-p2/8/8/8/K^7 / C/w",
                 "[\"g6\",\"f6\",null]",
                 true,
             ),
@@ -604,7 +612,7 @@ mod tests {
         // Same pattern, xiongqi as the capturing (inert-tray) side rather than
         // chess — the "chess or xiongqi capturer: identity" rule in
         // `crate::capture` names both, but only chess had a regression test.
-        let mated = pos("rr6/8/8/8/8/8/8/K^7 /F J/c");
+        let mated = pos("rr6/8/8/8/8/8/8/-K^7 /F J/c");
         assert!(legal_moves(&mated).is_empty());
         assert_eq!(
             status(&mated),
@@ -649,9 +657,9 @@ mod tests {
         // First's Soldier g6 takes Second's just-double-stepped chess Pawn
         // `-p` (f5) by the sideways step onto the skipped square f6. The
         // victim must leave the board and land in First's (inert) tray.
-        let position = pos("7k^/8/6S1/5-p2/8/8/8/K^7 / C/w");
+        let position = pos("7k^/8/6+S1/5-p2/8/8/8/K^7 / C/w");
         let next = apply(&position, &mv("[\"g6\",\"f6\",null]")).expect("legal");
-        assert_eq!(next.to_feen(), "7k^/8/5S2/8/8/8/8/K^7 p/ w/C");
+        assert_eq!(next.to_feen(), "7k^/8/5+S2/8/8/8/8/K^7 p/ w/C");
         assert!(
             next.piece_at(Square::parse("f5").expect("sq")).is_none(),
             "the en-passant victim must be removed: {}",
@@ -664,9 +672,9 @@ mod tests {
             next.to_feen()
         );
         // Without the marker the same step is a quiet move: the Pawn stays.
-        let quiet = pos("7k^/8/6S1/5p2/8/8/8/K^7 / C/w");
+        let quiet = pos("7k^/8/6+S1/5p2/8/8/8/K^7 / C/w");
         let next = apply(&quiet, &mv("[\"g6\",\"f6\",null]")).expect("legal");
-        assert_eq!(next.to_feen(), "7k^/8/5S2/5p2/8/8/8/K^7 / w/C");
+        assert_eq!(next.to_feen(), "7k^/8/5+S2/5p2/8/8/8/K^7 / w/C");
     }
 
     #[test]
@@ -674,15 +682,15 @@ mod tests {
         // The whole one-way en passant, through `apply`: the Pawn e2-e4 is
         // marked because the Soldier on d3 may take it, the Soldier takes it
         // by stepping onto e3, and the Pawn sits inert in the xiongqi tray.
-        let position = pos("4k^3/8/8/8/8/3s4/4+P3/K^7 / W/c");
+        let position = pos("4k^3/8/8/8/8/3+s4/4+P3/K^7 / W/c");
         let stepped = apply(&position, &mv("[\"e2\",\"e4\",null]")).expect("legal");
-        assert_eq!(stepped.to_feen(), "4k^3/8/8/8/4-P3/3s4/8/K^7 / c/W");
+        assert_eq!(stepped.to_feen(), "4k^3/8/8/8/4-P3/3+s4/8/K^7 / c/W");
         let taken = apply(&stepped, &mv("[\"d3\",\"e3\",null]")).expect("legal");
-        assert_eq!(taken.to_feen(), "4k^3/8/8/8/8/4s3/8/K^7 /P W/c");
+        assert_eq!(taken.to_feen(), "4k^3/8/8/8/8/4+s3/8/K^7 /P W/c");
         // A Soldier that is not on the skipped square's rank opens nothing.
-        let position = pos("4k^3/8/8/8/3s4/8/4+P3/K^7 / W/c");
+        let position = pos("4k^3/8/8/8/3+s4/8/4+P3/K^7 / W/c");
         let stepped = apply(&position, &mv("[\"e2\",\"e4\",null]")).expect("legal");
-        assert_eq!(stepped.to_feen(), "4k^3/8/8/8/3sP3/8/8/K^7 / c/W");
+        assert_eq!(stepped.to_feen(), "4k^3/8/8/8/3+sP3/8/8/K^7 / c/W");
     }
 
     // Ōgi uchifuzume fixture (the kernel's): black King walled in on h8, white
@@ -896,7 +904,7 @@ mod tests {
     fn a_soldier_move_ending_on_the_last_rank_is_five_moves() {
         // The four promotions and the plain move, in that many contents —
         // for the forward move that reaches the rank…
-        let position = pos("k^7/4S3/8/8/8/8/8/1K^6 / C/c");
+        let position = pos("k^7/4+S3/8/8/8/8/8/1K^6 / C/c");
         let moves = legal_moves(&position);
         let to_e8: Vec<String> = moves
             .iter()
@@ -906,7 +914,7 @@ mod tests {
         assert_eq!(to_e8.len(), 5, "{to_e8:?}");
         // (The Chariot born on e8 checks the King down the rank.)
         for (content, rank) in [
-            ("[\"e7\",\"e8\",null]", "k^3S3"),
+            ("[\"e7\",\"e8\",null]", "k^3+S3"),
             ("[\"e7\",\"e8\",\"chariot\"]", "-k^3R3"),
             ("[\"e7\",\"e8\",\"horse\"]", "k^3H3"),
             ("[\"e7\",\"e8\",\"bear\"]", "k^3B3"),
@@ -930,7 +938,7 @@ mod tests {
         }
         // …and for each sideways step of a Soldier that stands unpromoted on
         // the rank: 2 steps × 5 contents.
-        let position = pos("k^3S3/8/8/8/8/8/8/1K^6 / C/c");
+        let position = pos("k^3+S3/8/8/8/8/8/8/1K^6 / C/c");
         let soldier_moves = legal_moves(&position)
             .into_iter()
             .filter(|m| matches!(m, Move::Board { from, .. } if from.to_string() == "e8"))
@@ -940,7 +948,7 @@ mod tests {
         assert_eq!(next.to_feen(), "k^4E2/8/8/8/8/8/8/1K^6 / c/C");
         // A move that does not end on the last rank names nothing: the
         // Soldier's sideways step on rank 7, a King's step.
-        let position = pos("k^7/4S3/8/8/8/8/8/1K^6 / C/c");
+        let position = pos("k^7/4+S3/8/8/8/8/8/1K^6 / C/c");
         for content in ["[\"e7\",\"d7\",\"empress\"]", "[\"b1\",\"b2\",\"empress\"]"] {
             assert_eq!(
                 validate(&position, &mv(content)),
@@ -973,14 +981,38 @@ mod tests {
         let position = pos("4k^3/8/8/4C3/8/8/8/4K^3 / C/w");
         assert_eq!(validate(&position, &mv("[\"e5\",\"a5\",null]")), Ok(()));
         // The xiongqi King may itself step onto an open line: the chess King
-        // is then in check, and marked so — the xiongqi King is not.
+        // is then in check, `-k^`, and the xiongqi King bears the `+` of the
+        // check it gives.
         let position = pos("4k^3/8/8/8/8/8/8/3K^4 / C/w");
         let next = apply(&position, &mv("[\"d1\",\"e1\",null]")).expect("legal");
-        assert_eq!(next.to_feen(), "4-k^3/8/8/8/8/8/8/4K^3 / w/C");
-        // A xiongqi piece that leaves the line gives check by discovery.
+        assert_eq!(next.to_feen(), "4-k^3/8/8/8/8/8/8/4+K^3 / w/C");
+        // A xiongqi piece that leaves the line gives check by discovery: the
+        // check is the King's face, and the King bears its `+` — whichever
+        // piece moved.
         let position = pos("4k^3/8/8/8/4H3/8/8/4K^3 / C/w");
         let next = apply(&position, &mv("[\"e4\",\"c5\",null]")).expect("legal");
-        assert_eq!(next.to_feen(), "4-k^3/8/8/2H5/8/8/8/4K^3 / w/C");
+        assert_eq!(next.to_feen(), "4-k^3/8/8/2H5/8/8/8/4+K^3 / w/C");
+    }
+
+    #[test]
+    fn a_king_does_not_step_beside_a_soldier_past_its_river() {
+        // Past its river the Soldier — `+s` on d4 — attacks sideways: the
+        // King may not step onto e4, and steps freely elsewhere.
+        let position = pos("7k^/8/8/8/3+s4/5K^2/8/8 / C/c");
+        assert_eq!(
+            validate(&position, &mv("[\"f3\",\"e4\",null]")),
+            Err(IllegalReason::LeavesRoyalInCheck)
+        );
+        assert_eq!(validate(&position, &mv("[\"f3\",\"e3\",null]")), Ok(()));
+        // Before its river — `s` on d5 — it attacks ahead alone: the square
+        // beside it is free.
+        let position = pos("7k^/8/8/3s4/5K^2/8/8/8 / C/c");
+        assert_eq!(validate(&position, &mv("[\"f4\",\"e5\",null]")), Ok(()));
+        assert_eq!(
+            validate(&position, &mv("[\"f4\",\"e4\",null]")),
+            Ok(()),
+            "d4 is the square it attacks, not e4"
+        );
     }
 
     #[test]
@@ -1052,7 +1084,7 @@ mod tests {
         // (f6 and h4 by the bishop, f5 by the rook a5, f4 by the rook f1,
         // g4 by the pawn, the h-file by the rook h1, g6 its own Soldier's),
         // and the Soldier's other steps do not interpose.
-        let position = pos("k^2b4/8/6S1/r4-pK^1/5n2/8/8/5r1r / C/w");
+        let position = pos("k^2b4/8/6+S1/r4-p-K^1/5n2/8/8/5r1r / C/w");
         assert_eq!(
             validate(&position, &mv("[\"g6\",\"f6\",null]")),
             Err(IllegalReason::LeavesRoyalInCheck)

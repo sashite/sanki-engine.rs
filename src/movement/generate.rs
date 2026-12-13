@@ -69,7 +69,9 @@ pub fn piece_destinations(
 ///
 /// A token the variant's table does not list has no destination. `enhanced`
 /// is the state `+`: a foot-soldier's eligibility for the double step in
-/// chess, the promotion in ōgi. `occupant_side(s)` returns the side of
+/// chess, the promotion in ōgi, the Soldier's river crossed (and the King's
+/// face given, which moves nothing) in xiongqi. `occupant_side(s)` returns
+/// the side of
 /// the piece occupying `s`, or `None` if the square is empty.
 #[must_use]
 pub fn pseudo_legal_destinations(
@@ -300,6 +302,12 @@ mod tests {
             );
         }
         assert!(!xiongqi(Side::First, 'K', "e1").contains(&sq("g1")));
+        // Under `+` — the King that gives the check of the face — it is the
+        // same King: the same steps.
+        assert_eq!(
+            got(gen(Variant::Xiongqi, Side::First, 'K', true, sq("e4"), &b)),
+            d
+        );
         // The Flying General's letter is no xiongqi piece.
         assert!(xiongqi(Side::First, 'G', "e4").is_empty());
     }
@@ -412,14 +420,26 @@ mod tests {
 
     #[test]
     fn xiongqi_soldier_delegates_without_a_double_step() {
+        // `S`, before the river: one square ahead.
         assert_eq!(got(xiongqi(Side::First, 'S', "e3")), set(&["e4"]));
-        assert_eq!(
-            got(xiongqi(Side::First, 'S', "e5")),
-            set(&["e6", "d5", "f5"])
-        );
-        assert_eq!(got(xiongqi(Side::First, 'S', "e8")), set(&["d8", "f8"]));
-        // No token `+S`.
-        assert!(gen(Variant::Xiongqi, Side::First, 'S', true, sq("e3"), empty).is_empty());
+        // `+S`, past it: ahead and aside; aside alone on the last rank.
+        let marked = |from: &str| {
+            got(gen(
+                Variant::Xiongqi,
+                Side::First,
+                'S',
+                true,
+                sq(from),
+                empty,
+            ))
+        };
+        assert_eq!(marked("e5"), set(&["e6", "d5", "f5"]));
+        assert_eq!(marked("e8"), set(&["d8", "f8"]));
+        // The token says the river, not the square: never a second square
+        // ahead under `+`, and no step aside without it.
+        assert_eq!(marked("e3"), set(&["e4", "d3", "f3"]));
+        assert_eq!(got(xiongqi(Side::First, 'S', "e5")), set(&["e6"]));
+        assert!(xiongqi(Side::First, 'S', "e8").is_empty());
     }
 
     #[test]
