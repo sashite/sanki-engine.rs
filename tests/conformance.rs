@@ -163,6 +163,101 @@ fn legality_conformance() {
     );
 }
 
+/// Every position of the corpus between ōgi and xiongqi — the one a vector
+/// starts from, the one it results in — holds the pairing's conservation
+/// (`interactions-ogi-xiongqi.md` § Implementation notes; *Kernel — Sanki*
+/// §I.6): the xiongqi player's Cannons, on the board and in hand, and the
+/// Prisoners, on the board and in the ōgi hand, number two — and neither
+/// stands or is held in the other camp. A reader of positions may reject any
+/// other count: no vector asks it to accept one.
+#[test]
+fn corpus_positions_between_ogi_and_xiongqi_hold_two_cannons() {
+    use sashite_sanki_engine::domain::side::Side;
+    use sashite_sanki_engine::domain::square::Square;
+    use sashite_sanki_engine::domain::variant::Variant;
+
+    let Ok(contents) = std::fs::read_to_string(corpus_path()) else {
+        return;
+    };
+    let corpus: Corpus =
+        serde_json::from_str(&contents).expect("conformance/legality.json: invalid JSON");
+    let mut read = 0usize;
+    let mut cycle = [0usize; 4];
+    for vector in &corpus.vectors {
+        for feen in std::iter::once(&vector.position).chain(vector.result.as_ref()) {
+            let Ok(position) = Position::parse(feen) else {
+                continue; // reported by `legality_conformance`
+            };
+            let ogi = match (
+                position.variant_of(Side::First),
+                position.variant_of(Side::Second),
+            ) {
+                (Variant::Ogi, Variant::Xiongqi) => Side::First,
+                (Variant::Xiongqi, Variant::Ogi) => Side::Second,
+                _ => continue,
+            };
+            let xiongqi = ogi.flip();
+            read += 1;
+            // The token of the one piece, by the camp it serves in: a bare
+            // `C` in the xiongqi player's case, a derived `F` in the ōgi
+            // player's.
+            let is_cannon =
+                |token: &str, side: Side| side == xiongqi && token.eq_ignore_ascii_case("c");
+            let is_prisoner =
+                |token: &str, side: Side| side == ogi && token.eq_ignore_ascii_case("f'");
+            let on_board: Vec<(String, Side)> = Square::all()
+                .filter_map(|sq| position.piece_at(sq))
+                .map(|piece| (piece.to_string(), piece.side()))
+                .collect();
+            let mut counts = [0usize; 4];
+            for (token, side) in &on_board {
+                counts[0] += usize::from(is_cannon(token, *side));
+                counts[1] += usize::from(is_prisoner(token, *side));
+                assert!(
+                    !token.ends_with('\'') || is_prisoner(token, *side),
+                    "{}: a derived token that is no Prisoner in {feen}",
+                    vector.id
+                );
+            }
+            for holder in [ogi, xiongqi] {
+                for (piece, n) in position.hand(holder) {
+                    let token = piece.to_string();
+                    // In hand: the Cannon in the xiongqi hand alone, the
+                    // Prisoner in the ōgi hand alone.
+                    if token.eq_ignore_ascii_case("c") && piece.side() == xiongqi {
+                        assert_eq!(holder, xiongqi, "{}: {feen}", vector.id);
+                        counts[2] += n;
+                    }
+                    if token.ends_with('\'') {
+                        assert!(
+                            holder == ogi && is_prisoner(&token, piece.side()),
+                            "{}: a derived token out of the ōgi hand in {feen}",
+                            vector.id
+                        );
+                        counts[3] += n;
+                    }
+                }
+            }
+            assert_eq!(
+                counts.iter().sum::<usize>(),
+                2,
+                "{}: Cannons and Prisoners in {feen}",
+                vector.id
+            );
+            for (seen, count) in cycle.iter_mut().zip(counts) {
+                *seen += count;
+            }
+        }
+    }
+    // The four places of the cycle are all exercised: a Cannon on the board
+    // and in the xiongqi hand, a Prisoner on the board and in the ōgi hand.
+    assert!(
+        read > 100,
+        "too few positions between ōgi and xiongqi: {read}"
+    );
+    assert!(cycle.iter().all(|&seen| seen > 0), "{cycle:?}");
+}
+
 /// Every position of the corpus — the one a vector starts from, the one it
 /// results in — shows the two markers a position alone decides (*Kernel —
 /// Sanki* §I.7): the river marker (A3′) and the royal markers (A2), the side

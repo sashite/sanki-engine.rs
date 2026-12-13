@@ -24,7 +24,12 @@
 //! three states, the Cannon's capture
 //! over a screen (the one possibility with a `deny`: the screen's square is
 //! not `empty`, every other square of the line is), the Horse's leg and the
-//! Bear's eye (`must: empty` squares like any other). The **face** of the
+//! Bear's eye (`must: empty` squares like any other), the squares its Cannon
+//! in hand may be dropped on — every one —, and, under a **derived** key
+//! (`c:F` in the first player's camp, `C:f` in the second's), the one piece
+//! of its style that another camp holds: the Prisoner, with the Silver
+//! General's five steps — forward being its own side's — and its drop on
+//! every square. The **face** of the
 //! xiongqi King is not in the document: it is no movement (*Kernel — Sanki*
 //! §I.3, A1′), and the King's entries are its eight steps. Everything
 //! above it — royal safety, uchifuzume, promotion, the effects of a move, the
@@ -163,6 +168,10 @@ struct Listed {
     royal: bool,
     states: &'static [State],
     droppable: bool,
+    /// A piece of the variant's style that stands in the **other** player's
+    /// camp: it is listed under a *derived* QPI, its style letter in one
+    /// case and its piece letter in the other (*Kernel — Sanki* §I.2).
+    foreign: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -183,6 +192,19 @@ const fn kind(letter: char, royal: bool, states: &'static [State], droppable: bo
         royal,
         states,
         droppable,
+        foreign: false,
+    }
+}
+
+/// A piece of the variant's style held by the other camp: plain, never
+/// royal, and dropped by the camp that holds it.
+const fn foreign(letter: char) -> Listed {
+    Listed {
+        letter,
+        royal: false,
+        states: N,
+        droppable: true,
+        foreign: true,
     }
 }
 
@@ -193,7 +215,10 @@ const fn kind(letter: char, royal: bool, states: &'static [State], droppable: bo
 /// every piece but the King has a promoted form, and only the unpromoted
 /// ones are in hand. In xiongqi two pieces carry a marker of position: the
 /// King, in check (`-`) or giving the check of the face (`+`), and the
-/// Soldier past its river (`+`).
+/// Soldier past its river (`+`); the Cannon is in hand — a xiongqi player
+/// drops the one it takes back from an ōgi player's Prisoner —; and the
+/// table lists one piece its own camp never holds, the **Prisoner** (`F`
+/// under a derived QPI, `c:F` or `C:f`), on the board and in hand.
 fn kinds(variant: Variant) -> Vec<Listed> {
     match variant {
         Variant::Chess => vec![
@@ -220,14 +245,26 @@ fn kinds(variant: Variant) -> Vec<Listed> {
             kind('R', false, N, false),
             kind('B', false, N, false),
             kind('H', false, N, false),
-            kind('C', false, N, false),
+            kind('C', false, N, true),
             kind('S', false, NE, false),
+            foreign('F'),
         ],
     }
 }
 
-fn qpi_of(variant: Variant, side: Side, letter: char, royal: bool, state: State) -> String {
-    let style = cased(style_letter(variant), side);
+/// The key of a listed piece of `variant` standing in the camp of `side`:
+/// the style letter cased by `side` for a native piece, by the other side —
+/// the player who has that style — for a `foreign` one.
+fn qpi_of(
+    variant: Variant,
+    side: Side,
+    letter: char,
+    royal: bool,
+    state: State,
+    foreign: bool,
+) -> String {
+    let style_side = if foreign { side.flip() } else { side };
+    let style = cased(style_letter(variant), style_side);
     let marker = match state {
         State::Normal => "",
         State::Enhanced => "+",
@@ -245,17 +282,17 @@ pub fn document(variant: Variant) -> GgnDocument {
     for side in [Side::First, Side::Second] {
         for k in kinds(variant) {
             for &state in k.states {
-                let key = qpi_of(variant, side, k.letter, k.royal, state);
+                let key = qpi_of(variant, side, k.letter, k.royal, state, k.foreign);
                 let mut sources: BTreeMap<String, BTreeMap<String, Vec<Possibility>>> =
                     BTreeMap::new();
                 for from in Square::all() {
-                    let dests = board_moves(variant, side, k.letter, state, from);
+                    let dests = board_moves(variant, side, k.letter, state, k.foreign, from);
                     if !dests.is_empty() {
                         sources.insert(from.to_string(), dests);
                     }
                 }
                 if k.droppable && state == State::Normal {
-                    let drops = drop_moves(variant, side, k.letter);
+                    let drops = drop_moves(variant, side, k.letter, k.foreign);
                     if !drops.is_empty() {
                         sources.insert("*".to_owned(), drops);
                     }
@@ -373,10 +410,18 @@ fn cannon(dests: &mut Dests, from: Square) {
     }
 }
 
-fn board_moves(variant: Variant, side: Side, letter: char, state: State, from: Square) -> Dests {
+fn board_moves(
+    variant: Variant,
+    side: Side,
+    letter: char,
+    state: State,
+    foreign: bool,
+    from: Square,
+) -> Dests {
     let mut dests = Dests::new();
-    // What the token is: the engine's own reading of (variant, letter, `+`).
-    let Some(kind) = Kind::of(variant, letter, state == State::Enhanced) else {
+    // What the token is: the engine's own reading of (variant, letter, `+`),
+    // native or foreign.
+    let Some(kind) = kind_of(variant, letter, state == State::Enhanced, foreign) else {
         return dests;
     };
     match kind {
@@ -518,11 +563,22 @@ fn foot_soldier(dests: &mut Dests, variant: Variant, side: Side, state: State, f
     }
 }
 
-/// Drops (ōgi): any empty square the piece has a move from — never its own
-/// last rank for a Fu or a Lance, nor either of its last two for a Knight
-/// (nifu is the kernel's, see the module documentation).
-fn drop_moves(variant: Variant, side: Side, letter: char) -> Dests {
-    let kind = Kind::of(variant, letter, false);
+/// The engine's reading of a listed token: [`Kind::of`] for a native piece,
+/// [`Kind::of_foreign`] for a foreign one.
+fn kind_of(variant: Variant, letter: char, enhanced: bool, foreign: bool) -> Option<Kind> {
+    if foreign {
+        Kind::of_foreign(variant, letter, enhanced)
+    } else {
+        Kind::of(variant, letter, enhanced)
+    }
+}
+
+/// Drops: any empty square the piece has a move from — never its own last
+/// rank for a Fu or a Lance, nor either of its last two for a Knight (nifu is
+/// the kernel's, see the module documentation). The Prisoner and the Cannon
+/// have a move from every square: no rank is left out.
+fn drop_moves(variant: Variant, side: Side, letter: char, foreign: bool) -> Dests {
+    let kind = kind_of(variant, letter, false, foreign);
     let mut dests = Dests::new();
     for to in Square::all() {
         if must_promote(kind, side, to) {
@@ -770,20 +826,133 @@ mod tests {
     }
 
     #[test]
-    fn xiongqi_keys_are_its_seven_pieces_and_the_markers_of_two_of_them() {
+    fn xiongqi_keys_are_its_seven_pieces_their_markers_and_the_prisoner() {
         // Seven pieces a side; the King under its three states, the Soldier
-        // under its two.
+        // under its two; and, under a derived key — the style letter in one
+        // case, the piece letter in the other —, the Prisoner each camp
+        // facing xiongqi may hold.
         let doc = document(Variant::Xiongqi);
         let keys: Vec<&str> = doc.keys().map(String::as_str).collect();
         assert_eq!(
             keys,
             vec![
-                "C:+K^", "C:+S", "C:-K^", "C:B", "C:C", "C:E", "C:H", "C:K^", "C:R", "C:S",
-                "c:+k^", "c:+s", "c:-k^", "c:b", "c:c", "c:e", "c:h", "c:k^", "c:r", "c:s",
+                "C:+K^", "C:+S", "C:-K^", "C:B", "C:C", "C:E", "C:H", "C:K^", "C:R", "C:S", "C:f",
+                "c:+k^", "c:+s", "c:-k^", "c:F", "c:b", "c:c", "c:e", "c:h", "c:k^", "c:r", "c:s",
             ]
         );
-        // Nothing is dropped between two xiongqi players.
-        assert!(doc.values().all(|sources| !sources.contains_key("*")));
+        // Two pieces are in hand: the Cannon and the Prisoner.
+        let held: Vec<&str> = doc
+            .iter()
+            .filter(|(_, sources)| sources.contains_key("*"))
+            .map(|(key, _)| key.as_str())
+            .collect();
+        assert_eq!(held, vec!["C:C", "C:f", "c:F", "c:c"]);
+        // No other document lists a derived key.
+        for variant in [Variant::Chess, Variant::Ogi] {
+            let style = style_letter(variant);
+            for key in document(variant).keys() {
+                let (sin, pin) = key.split_once(':').unwrap();
+                let letter = pin.trim_start_matches(['+', '-']).chars().next().unwrap();
+                assert!(sin.eq_ignore_ascii_case(&style.to_string()), "{key}");
+                assert_eq!(
+                    sin.chars().next().unwrap().is_ascii_uppercase(),
+                    letter.is_ascii_uppercase(),
+                    "{key}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_prisoner_steps_as_a_silver_of_the_camp_that_holds_it() {
+        let xq = document(Variant::Xiongqi);
+        let ogi = document(Variant::Ogi);
+        // `c:F`: the Prisoner of the first player — the entries of the first
+        // player's Silver General, square for square, the `enemy` of its
+        // possibilities being the side opposite to its own (GGN §7.2).
+        for from in Square::all() {
+            let from = from.to_string();
+            assert_eq!(xq["c:F"].get(&from), ogi["J:S"].get(&from), "c:F {from}");
+            assert_eq!(xq["C:f"].get(&from), ogi["j:s"].get(&from), "C:f {from}");
+        }
+        // Five destinations from the middle of the board: straight forward —
+        // its own side's forward — and the four diagonals.
+        let first: Vec<&str> = xq["c:F"]["d4"].keys().map(String::as_str).collect();
+        assert_eq!(first, vec!["c3", "c5", "d5", "e3", "e5"]);
+        let second: Vec<&str> = xq["C:f"]["d4"].keys().map(String::as_str).collect();
+        assert_eq!(second, vec!["c3", "c5", "d3", "e3", "e5"]);
+        // It has a move from every square, its last rank included, and
+        // bears no state: no key lists it promoted or in check.
+        for key in ["c:F", "C:f"] {
+            for from in Square::all() {
+                assert!(xq[key].contains_key(&from.to_string()), "{key} {from}");
+            }
+        }
+        for key in ["c:+F", "C:+f", "c:-F", "C:-f", "C:F", "c:f"] {
+            assert!(!xq.contains_key(key), "{key}");
+        }
+    }
+
+    #[test]
+    fn the_prisoner_and_the_cannon_are_dropped_on_every_square() {
+        let xq = document(Variant::Xiongqi);
+        for key in ["c:F", "C:f", "C:C", "c:c"] {
+            let drops = &xq[key]["*"];
+            assert_eq!(drops.len(), 64, "{key}");
+            for to in Square::all() {
+                let possibilities = &drops[&to.to_string()];
+                assert_eq!(possibilities.len(), 1, "{key} {to}");
+                assert_eq!(possibilities[0], must(&[(to, "empty")]), "{key} {to}");
+            }
+        }
+        // The Fu of the ōgi table keeps off its last rank; the Prisoner,
+        // which shares its letter, does not.
+        let ogi = document(Variant::Ogi);
+        assert_eq!(ogi["J:F"]["*"].len(), 56);
+        assert!(!ogi["J:F"]["*"].contains_key("e8"));
+        assert!(xq["c:F"]["*"].contains_key("e8"));
+        // No other xiongqi piece is in hand.
+        for (key, sources) in &xq {
+            let held = ["c:F", "C:f", "C:C", "c:c"].contains(&key.as_str());
+            assert_eq!(sources.contains_key("*"), held, "{key}");
+        }
+    }
+
+    #[test]
+    fn a_prisoner_is_read_under_its_derived_key_in_a_position() {
+        use crate::position::Position;
+        // Ōgi first: the Prisoner on e7 attacks the xiongqi King on e8 —
+        // straight forward, the ōgi player's forward — and d8 and f8.
+        let position = Position::parse("4-k^3/4F'3/8/8/8/3S4/8/K^7 / c/J").expect("valid position");
+        let variants = position.variants();
+        let piece_at = |sq: Square| position.piece_at(sq);
+        let xq = document(Variant::Xiongqi);
+        let ogi = document(Variant::Ogi);
+        let doc_of = |v: Variant| if v == Variant::Xiongqi { &xq } else { &ogi };
+        let prisoner = piece_at(sq("e7")).expect("the Prisoner");
+        assert_eq!(qpi_in(prisoner, variants), "c:F");
+        let mut dests = possible_destinations(doc_of, prisoner, variants, sq("e7"), piece_at);
+        dests.sort_by_key(ToString::to_string);
+        assert_eq!(
+            dests,
+            vec![sq("d6"), sq("d8"), sq("e8"), sq("f6"), sq("f8")]
+        );
+        assert!(attacked(doc_of, sq("e8"), Side::First, variants, piece_at));
+        assert!(attacked(doc_of, sq("d8"), Side::First, variants, piece_at));
+        assert!(!attacked(doc_of, sq("e6"), Side::First, variants, piece_at));
+        // In hand it goes anywhere empty; a Cannon in the xiongqi hand too.
+        let position = Position::parse("4k^3/8/8/8/8/8/8/K^7 F'/c J/c").expect("valid position");
+        let variants = position.variants();
+        let piece_at = |sq: Square| position.piece_at(sq);
+        for (side, token) in [(Side::First, "F'"), (Side::Second, "c")] {
+            let (held, _) = position.hand(side).next().expect("a held piece");
+            assert_eq!(held.to_string(), token);
+            assert_eq!(
+                possible_drops(doc_of, held, variants, piece_at).len(),
+                62,
+                "{token}"
+            );
+        }
     }
 
     #[test]

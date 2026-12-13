@@ -35,7 +35,12 @@
 //!   chess/xiongqi capture does not prevent the draw). Two lone Kings cannot
 //!   mate, a xiongqi King among them: the check its face gives is one the
 //!   other King always steps out of (`interactions-chess-xiongqi.md` § End
-//!   of Game).
+//!   of Game). Between ōgi and xiongqi the droppable pieces are the ōgi
+//!   player's Fu and Prisoners and the xiongqi player's Cannons
+//!   (`interactions-ogi-xiongqi.md` § End of Game) — and since the two
+//!   Cannons of that pairing never leave play, each standing on the board or
+//!   held in its holder's case, no position a legal game reaches there is
+//!   dead by this rule: it is decided on composed positions alone.
 //!
 //! The termination status keeps the protocol token `insufficient`
 //! (statuses-sanki.md); "dead position" is the rule-level name.
@@ -334,6 +339,33 @@ mod tests {
         // Ōgi vs xiongqi: a droppable Fu in the ōgi hand keeps the game alive.
         let b = board(&[("e1", "K^"), ("d8", "k^")]);
         assert!(!is_dead_position(OGI_V_XIONGQI, &b, &[piece("F")], &[]));
+    }
+
+    #[test]
+    fn a_prisoner_or_a_returned_cannon_in_hand_revives_the_game() {
+        // `interactions-ogi-xiongqi.md` § End of Game: only the two Kings on
+        // the board **and no hand holds a droppable piece** — the ōgi hand
+        // empty, and no Cannon in the xiongqi hand.
+        let b = board(&[("a1", "K^"), ("e8", "k^")]);
+        // A Prisoner in the ōgi hand, a Cannon in the xiongqi hand: alive.
+        assert!(!is_dead_position(OGI_V_XIONGQI, &b, &[piece("F'")], &[]));
+        assert!(!is_dead_position(OGI_V_XIONGQI, &b, &[], &[piece("c")]));
+        assert!(!is_dead_position(
+            OGI_V_XIONGQI,
+            &b,
+            &[],
+            &[piece("F"), piece("c")]
+        ));
+        // The inert ōgi tokens of the xiongqi hand: dead.
+        assert!(is_dead_position(
+            OGI_V_XIONGQI,
+            &b,
+            &[],
+            &[piece("F"), piece("R"), piece("G")]
+        ));
+        // A Prisoner on the board is material.
+        let b = board(&[("a1", "K^"), ("e8", "k^"), ("d4", "F'")]);
+        assert!(!is_dead_position(OGI_V_XIONGQI, &b, &[], &[]));
     }
 
     #[test]

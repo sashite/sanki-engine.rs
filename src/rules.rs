@@ -137,6 +137,20 @@ pub const fn variant_name(variant: Variant) -> &'static str {
 /// one of the targets or absent; `zone` — the mover's choice on a move that
 /// starts or ends in the zone, forced where the piece would have no move
 /// left, the single target being the letter under the state `+`.
+///
+/// `pieces` lists the pieces of the variant's style. One of them stands in
+/// no camp of its own: the xiongqi table's **Prisoner**, flagged `derived` —
+/// a piece of the xiongqi style that only another camp holds, written with
+/// the derivation marker (`F'`). `drops.letters` lists the letters the
+/// variant's table gives entries from the hand — for xiongqi its Cannon, and
+/// `F` for the Prisoner an ōgi player drops (*Kernel — Sanki* Appendix B).
+/// `capture` carries the four cases of the capture mutation (*Kernel —
+/// Sanki* §I.6): `returned` — the letter a captured derived token of the
+/// capturer's own style comes back as, underived; `turned` — the letter a
+/// captured piece of another variant takes as a derived token of the
+/// capturer's camp; `foreign` — what any other piece of another variant
+/// becomes; `side` — what becomes of the case of a piece of the capturer's
+/// own variant.
 #[must_use]
 pub fn variant_entry(variant: Variant, ggn_digest: &str) -> Value {
     let style = ggn::style_letter(variant).to_string();
@@ -159,7 +173,10 @@ pub fn variant_entry(variant: Variant, ggn_digest: &str) -> Value {
             "face": face,
             "promotion": { "kind": "last_rank", "targets": { "P": ["Q", "R", "B", "N"] } },
             "drops": { "letters": [], "nifu": [], "uchifuzume": [] },
-            "capture": { "side": "keep", "demote": {}, "foreign": "keep" }
+            "capture": {
+                "side": "keep", "demote": {}, "foreign": "keep",
+                "turned": {}, "returned": {}
+            }
         }),
         Variant::Ogi => json!({
             "style": style,
@@ -189,7 +206,10 @@ pub fn variant_entry(variant: Variant, ggn_digest: &str) -> Value {
                 "nifu": ["F"],
                 "uchifuzume": ["F"]
             },
-            "capture": { "side": "flip", "demote": {}, "foreign": "F" }
+            "capture": {
+                "side": "flip", "demote": {}, "foreign": "F",
+                "turned": { "C": "F" }, "returned": {}
+            }
         }),
         Variant::Xiongqi => json!({
             "style": style,
@@ -200,7 +220,8 @@ pub fn variant_entry(variant: Variant, ggn_digest: &str) -> Value {
                 "B": { "name": "bear", "royal": false },
                 "H": { "name": "horse", "royal": false },
                 "C": { "name": "cannon", "royal": false },
-                "S": { "name": "soldier", "royal": false }
+                "S": { "name": "soldier", "royal": false },
+                "F": { "name": "prisoner", "royal": false, "derived": true }
             },
             "ggn": ggn_digest,
             "initial": { "first": initial.0, "second": initial.1 },
@@ -213,8 +234,11 @@ pub fn variant_entry(variant: Variant, ggn_digest: &str) -> Value {
                 "kind": "last_rank_optional",
                 "targets": { "S": ["R", "H", "B", "E"] }
             },
-            "drops": { "letters": [], "nifu": [], "uchifuzume": [] },
-            "capture": { "side": "keep", "demote": {}, "foreign": "keep" }
+            "drops": { "letters": ["C", "F"], "nifu": [], "uchifuzume": [] },
+            "capture": {
+                "side": "keep", "demote": {}, "foreign": "keep",
+                "turned": {}, "returned": { "F": "C" }
+            }
         }),
     }
 }
@@ -568,16 +592,38 @@ mod tests {
                     }
                 }
             }
-            // Every droppable letter is named by its base name.
-            for letter in entry["drops"]["letters"].as_array().unwrap() {
-                let letter = letter.as_str().unwrap();
-                let name = pieces[letter]["name"].as_str().unwrap();
-                let actor = ActorName::parse(name).unwrap();
-                assert_eq!(
-                    actor.letter_for(variant),
-                    letter.chars().next(),
-                    "{variant:?} {letter}"
-                );
+            // Every droppable letter is named by its base name, in the
+            // vocabulary of the pieces in hand — native, or derived for the
+            // piece another camp holds —, and no other letter is.
+            let dropped: Vec<&str> = entry["drops"]["letters"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|l| l.as_str().unwrap())
+                .collect();
+            for (letter, piece) in pieces {
+                let derived = piece.get("derived").is_some();
+                let l = letter.chars().next().unwrap();
+                let actor = ActorName::parse(piece["name"].as_str().unwrap()).unwrap();
+                if dropped.contains(&letter.as_str()) {
+                    assert_eq!(
+                        actor.held_letter_for(variant, derived),
+                        Some(l),
+                        "{variant:?} {letter}"
+                    );
+                    assert_eq!(
+                        ActorName::for_held(variant, l, derived),
+                        Some(actor),
+                        "{variant:?} {letter}"
+                    );
+                } else {
+                    assert_eq!(ActorName::for_held(variant, l, derived), None);
+                }
+                // A letter names one piece: native or derived, not both.
+                assert_eq!(ActorName::for_held(variant, l, !derived), None);
+            }
+            for letter in &dropped {
+                assert!(pieces.contains_key(*letter), "{variant:?} {letter}");
             }
             // A promoted name exists exactly for the letters that promote in
             // place.
@@ -591,6 +637,113 @@ mod tests {
                     "{variant:?} {letter}"
                 );
             }
+        }
+    }
+
+    /// The capture mutation of *Kernel — Sanki* §I.6, read from the
+    /// manifest's parameters alone: A2′, then the first of the four cases of
+    /// the capturer's variant that applies.
+    fn captured_per_manifest(m: &Value, token: &str, first: Variant, second: Variant) -> String {
+        let derived = token.ends_with('\'');
+        let bare = token.trim_end_matches('\'').trim_start_matches(['+', '-']);
+        let letter = bare.chars().next().unwrap();
+        let victim_first = letter.is_ascii_uppercase();
+        let (victim, capturer) = if victim_first {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        // The style of a derived token, between two different variants, is
+        // the other player's — the capturer's.
+        let foreign = derived && first != second;
+        let style = if foreign { capturer } else { victim };
+        let capture = &m["variants"][variant_name(capturer)]["capture"];
+        let key = letter.to_ascii_uppercase().to_string();
+        let cased = |l: &str, of_first: bool| {
+            if of_first {
+                l.to_ascii_uppercase()
+            } else {
+                l.to_ascii_lowercase()
+            }
+        };
+        let mark = if derived { "'" } else { "" };
+        if style == capturer {
+            if foreign {
+                if let Some(back) = capture["returned"].get(&key) {
+                    return cased(back.as_str().unwrap(), !victim_first);
+                }
+            }
+            return match capture["side"].as_str().unwrap() {
+                "flip" => format!("{}{mark}", cased(&key, !victim_first)),
+                "keep" => format!("{}{mark}", cased(&key, victim_first)),
+                other => panic!("capture.side {other}"),
+            };
+        }
+        if let Some(turned) = capture["turned"].get(&key) {
+            return format!("{}'", cased(turned.as_str().unwrap(), !victim_first));
+        }
+        match capture["foreign"].as_str().unwrap() {
+            "keep" => format!("{}{mark}", cased(&key, victim_first)),
+            own => cased(own, !victim_first),
+        }
+    }
+
+    #[test]
+    fn the_capture_parameters_are_those_the_engine_applies() {
+        use crate::capture::capture_transform;
+        use crate::domain::variant::VariantAssignment;
+        use sashite_epin::Identifier as Epin;
+        let m = sample();
+        let variants = [Variant::Chess, Variant::Ogi, Variant::Xiongqi];
+        let mut turned = 0;
+        let mut returned = 0;
+        for first in variants {
+            for second in variants {
+                let pairing = VariantAssignment::new(first, second);
+                for letter in ('A'..='Z').chain('a'..='z') {
+                    for state in ["", "+", "-"] {
+                        for mark in ["", "'"] {
+                            let token = format!("{state}{letter}{mark}");
+                            let got = capture_transform(Epin::parse(&token).unwrap(), pairing);
+                            let want = captured_per_manifest(&m, &token, first, second);
+                            assert_eq!(
+                                got.encode().as_str(),
+                                want,
+                                "{token} under {first:?}/{second:?}"
+                            );
+                            turned += u32::from(want.ends_with('\'') && mark.is_empty());
+                            returned += u32::from(!want.ends_with('\'') && !mark.is_empty());
+                        }
+                    }
+                }
+            }
+        }
+        // Turned: the bare letter `C` an ōgi player takes from another
+        // variant's camp — the xiongqi Cannon; chess has no such piece, but
+        // the rule reads the letter — under each of the three states a token
+        // spells, in the four seatings. Returned: the derived letter `F` a
+        // xiongqi player takes from the other camp, likewise. Nothing else.
+        assert_eq!((turned, returned), (12, 12));
+        // The tables are those of the pairing ōgi–xiongqi alone.
+        for variant in variants {
+            let capture = &m["variants"][variant_name(variant)]["capture"];
+            assert_eq!(
+                capture["turned"],
+                if variant == Variant::Ogi {
+                    json!({ "C": "F" })
+                } else {
+                    json!({})
+                }
+            );
+            assert_eq!(
+                capture["returned"],
+                if variant == Variant::Xiongqi {
+                    json!({ "F": "C" })
+                } else {
+                    json!({})
+                }
+            );
+            assert_eq!(capture["demote"], json!({}));
         }
     }
 

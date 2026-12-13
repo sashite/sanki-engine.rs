@@ -31,6 +31,14 @@
 //! (`interactions-chess-xiongqi.md`) cover the one-sided face — on the chess
 //! King's moves and on its castling — and the one-way en passant, the
 //! Soldier's sideways capture of a double-stepping Pawn.
+//! `OGI_XIONGQI_START` and `XIONGQI_OGI_START` (`interactions-ogi-xiongqi.md`)
+//! cover the turned capture and the Prisoner's drop: with xiongqi first, a
+//! Cannon takes the Rook or the Bishop over the Fu of its file on the first
+//! ply and is taken back on the second — a Prisoner in the ōgi hand, dropped
+//! from the fourth ply on (the fifth with ōgi first). Their counts were
+//! reproduced, in both seatings and to depth 5, by the balancing engine the
+//! pairing was tuned with; the returned Cannon, which no tree of that depth
+//! reaches, is compared with that engine on random games.
 //!
 //! The heavy depths (≈ 30 s per starting position in a debug build) are grouped
 //! in an `#[ignore]`d test, run on demand.
@@ -72,6 +80,10 @@ fn perft(position: &Position, depth: u32) -> u64 {
 fn start(feen: &str) -> Position {
     Position::parse(feen).expect("valid initial position")
 }
+
+// Ōgi (first) vs xiongqi (second), and the other seating.
+const OGI_XIONGQI_START: &str = "rhbek^bhr/1c4c1/s1ssss1s/8/8/FFFFFFFF/1B4R1/LNS+GK^SNL / J/c";
+const XIONGQI_OGI_START: &str = "lns+gk^snl/1r4b1/ffffffff/8/8/S1SSSS1S/1C4C1/RHBEK^BHR / C/j";
 
 #[test]
 fn perft_chess_fide_numbers() {
@@ -125,6 +137,19 @@ fn perft_mixed_regression() {
 }
 
 #[test]
+fn perft_ogi_xiongqi_regression() {
+    // Ōgi against xiongqi, in its two seatings.
+    let ogi_first = start(OGI_XIONGQI_START);
+    assert_eq!(perft(&ogi_first, 1), 25);
+    assert_eq!(perft(&ogi_first, 2), 898);
+    assert_eq!(perft(&ogi_first, 3), 21_386);
+    let xiongqi_first = start(XIONGQI_OGI_START);
+    assert_eq!(perft(&xiongqi_first, 1), 36);
+    assert_eq!(perft(&xiongqi_first, 2), 897);
+    assert_eq!(perft(&xiongqi_first, 3), 30_263);
+}
+
+#[test]
 #[ignore = "deep perft (≈ 30 s per starting position in a debug build) — on demand"]
 fn perft_deep() {
     assert_eq!(perft(&start(CHESS_START), 4), 197_281);
@@ -135,4 +160,7 @@ fn perft_deep() {
     assert_eq!(perft(&start(XIONGQI_CHESS_START), 4), 553_861);
     assert_eq!(perft(&start(MIXED_START), 4), 267_861);
     assert_eq!(perft(&start(MIXED_START_OGI_FIRST), 4), 267_947);
+    // With xiongqi first, the first Prisoner drops are at this depth.
+    assert_eq!(perft(&start(OGI_XIONGQI_START), 4), 717_092);
+    assert_eq!(perft(&start(XIONGQI_OGI_START), 4), 723_318);
 }

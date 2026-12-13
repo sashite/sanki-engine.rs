@@ -579,7 +579,8 @@ mod tests {
     fn a_foreign_token_neither_castles_nor_is_a_castling_partner() {
         // Chess (first) against ōgi (second): between two different variants a
         // token bearing the derivation marker is a piece of the other style,
-        // which no table lists — neither a King nor a Rook, whatever it spells.
+        // which the ōgi table does not list — neither a King nor a Rook,
+        // whatever it spells.
         let pairing = VariantAssignment::new(Variant::Chess, Variant::Ogi);
         let native = board(&[("e1", "K^"), ("h1", "+R")]);
         assert!(resolve_castling(Side::First, pairing, sq("e1"), sq("g1"), &native).is_some());

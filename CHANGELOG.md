@@ -9,12 +9,147 @@ crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Towards `sashite.sanki.kernel/2` (*Kernel — Sanki*, revisions of 10 and 13
 December 2026), one step at a time. The engine is **in transit** until the
 last one:
-`rules::KERNEL_ID` still reads `sashite.sanki.kernel/1` while the ōgi and the
-xiongqi below are already those of `kernel/2`, and the ōgi–xiongqi pairing —
-the Prisoner, the Cannon that changes camp — is not yet. In this state it
-implements neither kernel, and `rules::verify` refuses the manifest published
-for `kernel/1` (the GGN digests and the parameters differ): it is not to be
+`rules::KERNEL_ID` still reads `sashite.sanki.kernel/1` while the ōgi, the
+xiongqi and the ōgi–xiongqi pairing below — the Prisoner, the Cannon that
+changes camp — are already those of `kernel/2`. In this state it implements
+neither kernel, and `rules::verify` refuses the manifest published for
+`kernel/1` (the GGN digests and the parameters differ): it is not to be
 released.
+
+### Step 4 — the pairing ōgi–xiongqi
+
+The rules of `interactions-ogi-xiongqi.md` (revisions of 10 and 13 December
+2026) and of *Kernel — Sanki* §I.2, §I.4–I.6: the **Cannon changes camp at
+each capture**. Taken by an ōgi player it is a **Prisoner** — written `F'`, a
+piece of the xiongqi style that serves in the ōgi camp —, which the ōgi
+player drops; taken back by the xiongqi player it is a **Cannon** again,
+which the xiongqi player drops. It is the one pairing in which both players
+drop. **Nothing changes outside it**: the engine of step 3 bis and this one,
+on random games of the seven other seatings, give the same statuses, legal
+moves, positions and irreversible bits, byte for byte; the chess and ōgi GGN
+documents are byte for byte the same.
+
+#### Added
+
+- **The capture mutation has its four cases** (§I.6), keyed by the capturer's
+  variant, the first that applies deciding — `capture::capture_transform`:
+  *returned* (a captured derived token of the capturer's own style comes
+  back underived, in the capturer's case: xiongqi takes `F'`, holds `c`);
+  *turned* (a captured piece of another variant becomes a derived token of
+  the capturer's camp: ōgi takes `c`, holds `F'`); *foreign* (any other piece
+  of another variant: kept, or an ōgi Fu); *side* (a piece of the capturer's
+  own variant: kept, or flipped). "Own" and "another" are read on the
+  **style** of the captured piece (`VariantAssignment::variant_of_piece`).
+- **The Prisoner** — `Kind::of_foreign(Xiongqi, 'F', false)`, the first
+  foreign piece a table lists. It steps and captures as a Silver General,
+  forward being its own side's; it **never promotes** — the ōgi zone does not
+  concern a piece of the xiongqi style, and the xiongqi table promotes its
+  Soldier alone; it is no foot-soldier — its board moves do not reset the
+  move limit; it is **no Fu**: nifu does not count it, as the piece dropped
+  or as a piece already on the file, uchifuzume does not concern it, and it
+  is dropped on any empty square, its last rank included.
+- **Both players drop.** A drop is admitted for a token the mover holds in its
+  own case that a table lists in the hand (`legality::drops::is_droppable`):
+  every ōgi piece but the King, the xiongqi **Cannon**, and the Prisoner. The
+  former gate on the mover's variant ("only ōgi drops") is gone from
+  `legality::resolve`, `engine::legal_moves` and `terminal::legal_set`:
+  checkmate and stalemate count the drops of both players — a xiongqi player
+  in check may parry by dropping its Cannon —, and either a Prisoner or a
+  Cannon may deliver check or checkmate as it lands. (Outside this pairing
+  no capture puts a Cannon in its holder's case: nothing is dropped between
+  chess and xiongqi, nor between two xiongqi players.)
+- **A drop is named in the vocabulary of the token's style** (§I.4, condition
+  1): `fu` an ōgi player's `F`, `prisoner` its `F'`, `cannon` a xiongqi
+  player's `C` — `ActorName::for_held` / `held_letter_for` (with `is_held`
+  and `names_held`), a third table beside the promotion targets and the
+  promoted forms, and `legality::drops::{drop_name, is_named}`. `cannon` is
+  no target of the Soldier's promotion, and `prisoner` names nothing an ōgi
+  table lists.
+- **GGN.** The xiongqi document lists the Prisoner under its **derived** keys
+  — `c:F` in the first player's camp, `C:f` in the second's —: its five steps
+  from every square, and its drop on every square; and the Cannon's `*`
+  entries, on every square. 22 keys (20). Digest
+  `19b8389f7510dd5e810f32539afaf31628281a22eb6d5ccea120e06a44201bc3`.
+- **Manifest** (`rules::variant_entry`). Xiongqi: `pieces.F` — the Prisoner,
+  flagged `"derived": true` —, `drops.letters` `["C", "F"]`,
+  `capture.returned` `{"F": "C"}`; ōgi: `capture.turned` `{"C": "F"}`; every
+  variant carries `capture.turned` and `capture.returned`, empty elsewhere.
+- **PMN** (`pmn`). The hand token of a turned and of a returned capture is
+  written (`d3+d4/F'`, `e8+e7/c`); a drop names the hand token as held, the
+  Prisoner under its derivation marker (`F'*e7`, beside `F*e7` for the Fu;
+  `c*d4` for the Cannon).
+- Tests: 77 vectors in the vendored legality corpus — the five capture cases
+  in both seatings and the cycle, the Prisoner's steps, its drops and those
+  of the Fu beside it, the Cannon's drops, the checks and mates either gives
+  as it lands, the drops that parry (the face, a Cannon's line, a Horse's
+  leg, a Bear's eye), checkmate and stalemate counting the drops of both
+  players, the initial positions — each judged the same, position and status,
+  by the balancing engine the pairing was tuned with;
+  `corpus_positions_between_ogi_and_xiongqi_hold_two_cannons`
+  (`tests/conformance.rs`): every such position, given or resulting, holds
+  the pairing's conservation; perft of the pairing in both seatings
+  (`tests/perft.rs`), reproduced to depth 5 by that engine; the five rows of
+  the document's capture table played through the kernel
+  (`tests/golden_captures.rs`); the manifest's
+  capture parameters interpreted by the four cases against
+  `capture_transform` on every token of the nine pairings
+  (`rules::tests::the_capture_parameters_are_those_the_engine_applies`).
+
+#### Changed
+
+- **Breaking — captures between ōgi and xiongqi.** An ōgi player who takes a
+  Cannon holds `F'`, no longer `F`; a xiongqi player who takes a Prisoner
+  holds its Cannon, in its own case.
+- **Breaking — `Kind::of_foreign`** answers `Some(Kind::Silver)` for the
+  Prisoner: a derived `F` in the camp that faces xiongqi is a piece — it
+  moves, attacks, is dropped and gives check.
+- **Breaking — a xiongqi player's own-case Cannon in hand is droppable**, as
+  its table lists it. `legality::drops::is_droppable` reads the table of the
+  token's style, whatever the holder's variant.
+- `pmn::from_pmn` reads a derived drop piece (`F'*e7`): between two different
+  variants, in the vocabulary of the other player's style — the Prisoner.
+- `ActorName::letter_for` / `for_letter` answer as before: a chess or xiongqi
+  promotion target, an ōgi piece in hand — for ōgi, from the one table of
+  the pieces in hand, `held_letter_for` / `for_held`'s, which lists those of
+  every variant.
+
+#### Fixed
+
+- **PMN of a drop whose held token bears the derivation marker between two
+  players of one style** (`F'` in an ōgi hand against ōgi — a hand no rule
+  fills, but one a position may show). `to_pmn` wrote the token as held
+  (`F'*e4`) and `from_pmn` refused that string as naming no piece: the one
+  legal move whose canonical PMN `parse_canonical` did not accept. The
+  marker selects nothing there (*Kernel — Sanki* §I.2): `from_pmn` now reads
+  the token as the piece it spells, and canonicity says whether the hand
+  holds it so written (`F'*e4` is refused as not canonical when the hand
+  holds `F`).
+
+#### Notes
+
+- **Readings taken where the texts leave room** — none changes a position a
+  legal game reaches. (1) The manifest writes the Prisoner as `pieces.F` with
+  `"derived": true`, and lists `F` in xiongqi's `drops.letters`: Appendix B
+  names the two members, not their shape. (2) A drop of the Prisoner is
+  written `F'*e7` in PMN — the hand token as held (§I.4, E5); `sei-sanki.md`,
+  which still describes `kernel/1`, calls `F'*e4` a token no hand holds. (3)
+  *Turned* and *returned* read the letter, as §I.6 writes them: a bare `C` in
+  a chess camp, which no rule produces, taken by an ōgi player is turned
+  too, and a derived `F` in a chess camp taken by a xiongqi player is
+  returned. (4) A derived token of the capturer's own style that is not
+  listed follows `capture.side`, the token otherwise untouched — under
+  `flip` the marker it keeps then spells a piece of the other style: one no
+  table lists, but for the letter `F`. (5) The Prisoner's entries are the
+  xiongqi table's, whoever faces xiongqi (§I.2): a derived `F` in a chess
+  camp, where no rule puts one — a chess player keeps the Cannon it takes,
+  inert —, moves, attacks and is dropped as in an ōgi camp.
+- **Dead positions.** `royals_only_with_inert_hands` needed no change: a
+  Prisoner in the ōgi hand and a Cannon in the xiongqi hand are tokens in
+  their holder's case. Under the pairing's conservation — two Cannons or
+  Prisoners in every position, each on the board or droppable — no position
+  a legal game reaches satisfies it between ōgi and xiongqi: the corpus
+  carries no such vector, and the predicate is tested on composed positions
+  (`terminal::dead_position`, `engine`).
 
 ### Step 3 bis — the two markers of xiongqi
 

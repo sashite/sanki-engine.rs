@@ -18,7 +18,9 @@
 //! token the variant's table does not list has no kind, hence no movement and
 //! no attack. That holds for a letter outside the variant's vocabulary, and it
 //! holds for a foreign token: sharing a letter with a piece of the other
-//! style does not make it that piece — no table lists a foreign piece yet
+//! style does not make it that piece — a table lists a foreign piece under
+//! its own, *derived* key, and one is listed in all: the **Prisoner**, a
+//! piece of the xiongqi style that stands in the other player's camp
 //! ([`Kind::of_foreign`]). And it holds for a token whose **markers** no table
 //! lists: a state or a terminal marker no rule produces on that piece
 //! ([`Kind::of_piece`]).
@@ -59,7 +61,10 @@ pub enum Kind {
     /// the Tokin `+F`, the Promoted Silver `+S`, Knight `+N` and Lance `+L`:
     /// one step orthogonally or diagonally forward.
     Gold,
-    /// Silver General (ōgi, `S`): one step straight forward or diagonally.
+    /// Silver General (ōgi, `S`): one step straight forward or diagonally —
+    /// and the **Prisoner** (`F'`), the piece of the xiongqi style an ōgi
+    /// player holds against xiongqi, which steps and captures as it does,
+    /// forward being its own side's ([`Kind::of_foreign`]).
     Silver,
     /// Lance (ōgi, `L`): slides straight forward.
     Lance,
@@ -131,13 +136,18 @@ impl Kind {
     /// of that style standing in the other player's camp, whose QPI is derived
     /// (*Kernel — Sanki* §I.2).
     ///
-    /// No table lists one yet: the answer is `None` for every token.
+    /// One is listed, by the xiongqi table: the **Prisoner** — the Cannon an
+    /// ōgi player has captured, which changed camp and kept its style
+    /// (*Kernel — Sanki* §I.6, *turned*). It is written `F'` (QPI `c:F`,
+    /// `C:f`), steps and captures as a Silver General, and bears no state:
+    /// it never promotes. Every other token has no kind.
     #[inline]
     #[must_use]
     pub const fn of_foreign(variant: Variant, letter: char, enhanced: bool) -> Option<Self> {
-        // No entry: whatever the style, the letter and the state.
-        let _ = (variant, letter, enhanced);
-        None
+        match (variant, letter, enhanced) {
+            (Variant::Xiongqi, 'F', false) => Some(Self::Silver),
+            _ => None,
+        }
     }
 
     /// The kind of the **native** piece of `variant` written with `letter`
@@ -211,28 +221,47 @@ mod tests {
     const VARIANTS: [Variant; 3] = [Variant::Chess, Variant::Ogi, Variant::Xiongqi];
 
     /// Each variant's vocabulary, read from the rule-system manifest
-    /// (`variants.<v>.pieces`) — the published list, not a copy of it.
-    fn vocabulary(variant: Variant) -> String {
+    /// (`variants.<v>.pieces`) — the published list, not a copy of it: the
+    /// letters of the pieces that stand in the variant's own camp, or, with
+    /// `derived`, of those of its style that another camp holds.
+    fn vocabulary(variant: Variant, derived: bool) -> String {
         crate::rules::variant_entry(variant, "")
             .get("pieces")
             .and_then(|pieces| pieces.as_object())
-            .map(|pieces| pieces.keys().map(String::as_str).collect())
+            .map(|pieces| {
+                pieces
+                    .iter()
+                    .filter(|(_, piece)| piece.get("derived").is_some() == derived)
+                    .map(|(letter, _)| letter.as_str())
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
     #[test]
     fn a_letter_has_a_kind_exactly_within_its_variants_vocabulary() {
         for variant in VARIANTS {
-            let vocabulary = vocabulary(variant);
-            assert!(!vocabulary.is_empty(), "{variant:?}");
+            let native = vocabulary(variant, false);
+            assert!(!native.is_empty(), "{variant:?}");
+            // The pieces of the variant's style that another camp holds.
+            let derived = vocabulary(variant, true);
             for letter in 'A'..='Z' {
                 assert_eq!(
                     Kind::of(variant, letter, false).is_some(),
-                    vocabulary.contains(letter),
+                    native.contains(letter),
                     "{variant:?} {letter}"
+                );
+                assert_eq!(
+                    Kind::of_foreign(variant, letter, false).is_some(),
+                    derived.contains(letter),
+                    "{variant:?} {letter}, derived"
                 );
             }
         }
+        // The xiongqi table's Prisoner, and no other.
+        assert_eq!(vocabulary(Variant::Xiongqi, true), "F");
+        assert_eq!(vocabulary(Variant::Chess, true), "");
+        assert_eq!(vocabulary(Variant::Ogi, true), "");
     }
 
     #[test]
@@ -387,23 +416,94 @@ mod tests {
     }
 
     #[test]
-    fn no_foreign_piece_is_listed() {
+    fn the_prisoner_is_the_one_foreign_piece_listed() {
         // A derived token between two different variants is a piece of the
-        // other style, and no table lists one yet.
+        // other style: the xiongqi table lists one, the Prisoner `F'`, plain;
+        // no other table lists any.
         for variant in VARIANTS {
             for letter in 'A'..='Z' {
                 for enhanced in [false, true] {
+                    let prisoner = variant == Variant::Xiongqi && letter == 'F' && !enhanced;
                     assert_eq!(
                         Kind::of_foreign(variant, letter, enhanced),
-                        None,
+                        prisoner.then_some(Kind::Silver),
                         "{variant:?} {letter}"
                     );
                 }
             }
         }
+        // Between chess and ōgi no derived token is a piece.
         let pairing = VariantAssignment::new(Variant::Chess, Variant::Ogi);
         for token in ["F'", "R'", "P'", "f'", "r'", "p'", "K^'", "k^'"] {
             assert_eq!(Kind::of_piece(piece(token), pairing), None, "{token}");
+        }
+    }
+
+    #[test]
+    fn the_prisoner_stands_in_the_camp_that_faces_xiongqi() {
+        // Ōgi first: `F'` is the Prisoner — a piece of the xiongqi style in
+        // the ōgi camp —, `F` the Fu beside it.
+        let jc = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+        assert_eq!(Kind::of_piece(piece("F'"), jc), Some(Kind::Silver));
+        assert_eq!(Kind::of_piece(piece("F"), jc), Some(Kind::FootSoldier));
+        assert!(!is_foot_soldier(piece("F'"), jc));
+        // It bears no state and is no royal.
+        for token in ["+F'", "-F'", "F^'"] {
+            assert_eq!(Kind::of_piece(piece(token), jc), None, "{token}");
+        }
+        // It never stands in the xiongqi camp: `f'` would be a piece of the
+        // ōgi style there, and the ōgi table lists no derived piece.
+        assert_eq!(Kind::of_piece(piece("f'"), jc), None);
+        // No other letter makes a derived piece, in either camp.
+        for token in ["S'", "C'", "c'", "G'", "s'", "K^'", "k^'"] {
+            assert_eq!(Kind::of_piece(piece(token), jc), None, "{token}");
+        }
+        // Ōgi second: the cases swap.
+        let cj = VariantAssignment::new(Variant::Xiongqi, Variant::Ogi);
+        assert_eq!(Kind::of_piece(piece("f'"), cj), Some(Kind::Silver));
+        assert_eq!(Kind::of_piece(piece("F'"), cj), None);
+        // Between two xiongqi players the marker selects nothing: `F'` is
+        // the letter `F`, which xiongqi does not have.
+        let cc = VariantAssignment::mirror(Variant::Xiongqi);
+        assert_eq!(Kind::of_piece(piece("F'"), cc), None);
+        // Between two ōgi players it is the Fu it spells.
+        let jj = VariantAssignment::mirror(Variant::Ogi);
+        assert_eq!(Kind::of_piece(piece("F'"), jj), Some(Kind::FootSoldier));
+    }
+
+    #[test]
+    fn a_derived_piece_is_listed_exactly_under_the_keys_of_the_other_document() {
+        // Between two different variants, every derived token a camp can
+        // spell has a kind if and only if the GGN document of the *other*
+        // side's variant has an entry under its derived QPI.
+        let docs = VARIANTS.map(|variant| (variant, crate::ggn::document(variant)));
+        for first in VARIANTS {
+            for second in VARIANTS {
+                if first == second {
+                    continue;
+                }
+                let pairing = VariantAssignment::new(first, second);
+                for letter in ('A'..='Z').chain('a'..='z') {
+                    for state in ["", "+", "-"] {
+                        for terminal in ["", "^"] {
+                            let token = format!("{state}{letter}{terminal}'");
+                            let p = piece(&token);
+                            let style = pairing.variant_of_piece(p);
+                            let listed = docs
+                                .iter()
+                                .find(|(variant, _)| *variant == style)
+                                .is_some_and(|(_, doc)| {
+                                    doc.contains_key(&crate::ggn::qpi_in(p, pairing))
+                                });
+                            assert_eq!(
+                                Kind::of_piece(p, pairing).is_some(),
+                                listed,
+                                "{first:?}/{second:?} {token}"
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 

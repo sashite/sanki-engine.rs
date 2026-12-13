@@ -1862,6 +1862,655 @@
 			"position": "4-k^3/8/8/8/8/S7/8/4+K^3 / C/c",
 			"move": ["e1", "e2", null],
 			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-xiongqi-captures-a-dragon-demoted-and-inert",
+			"note": "a promoted ōgi piece never survives its capture: the Dragon enters the xiongqi hand a Rook, in the ōgi player's case, inert",
+			"position": "r6k^/8/8/8/+R7/8/8/4K^3 F'/c c/J",
+			"move": ["a8", "a4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/r7/8/8/4K^3 F'/cR J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-xiongqi-captures-a-free-gold-as-a-gold-general",
+			"note": "the Free Gold (+G) is demoted to the Gold General it promotes from, inert in the xiongqi hand",
+			"position": "r6k^/8/8/8/+G7/8/8/4K^3 F'/c c/J",
+			"move": ["a8", "a4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/r7/8/8/4K^3 F'/cG J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-xiongqi-captures-a-fu-kept-as-it-is",
+			"note": "an unpromoted ōgi piece keeps its letter and its ōgi case in the xiongqi hand, inert",
+			"position": "r6k^/8/8/8/F7/8/8/4K^3 F'/c c/J",
+			"move": ["a8", "a4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/r7/8/8/4K^3 F'/cF J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-xiongqi-takes-back-a-prisoner-its-cannon-again",
+			"note": "a Prisoner taken on the board is returned: a Cannon of the xiongqi player's again, in its own case, droppable",
+			"position": "r6k^/8/8/8/F'7/8/8/4K^3 /c c/J",
+			"move": ["a8", "a4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/r7/8/8/4K^3 /2c J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-ogi-captures-a-soldier-across-its-river-as-a-fu",
+			"note": "a Soldier taken across its river loses its + in the same stroke: a Fu in the ōgi hand",
+			"position": "7k^/8/8/8/+s7/8/8/R3K^3 F'/c J/c",
+			"move": ["a1", "a4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/R7/8/8/4K^3 FF'/c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-ogi-captures-a-chariot-as-a-fu",
+			"note": "every xiongqi piece but the Cannon is reduced to a Soldier and becomes a Fu",
+			"position": "7k^/8/8/8/r7/8/8/R3K^3 F'/c J/c",
+			"move": ["a1", "a4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/R7/8/8/4K^3 FF'/c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-ogi-captures-an-empress-as-a-fu",
+			"note": "the Empress too: a Fu, in the ōgi player's case, droppable",
+			"position": "7k^/8/8/8/e7/8/8/R3K^3 F'/c J/c",
+			"move": ["a1", "a4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/R7/8/8/4K^3 FF'/c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-ogi-captures-a-cannon-as-a-prisoner",
+			"note": "the Cannon is turned: it changes camp and keeps its style — a Prisoner, written F', in the ōgi hand",
+			"position": "7k^/8/8/8/c7/8/8/R3K^3 F'/ J/c",
+			"move": ["a1", "a4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/R7/8/8/4K^3 2F'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-second-seat-ogi-captures-a-cannon-as-a-lowercase-prisoner",
+			"note": "ōgi second: the Prisoner is written f'",
+			"position": "r3k^3/8/8/8/C7/8/8/7K^ /f' j/C",
+			"move": ["a8", "a4", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/r7/8/8/7K^ /2f' C/j",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-second-seat-xiongqi-takes-back-a-prisoner",
+			"note": "xiongqi first: the Prisoner f' comes back an uppercase Cannon",
+			"position": "4k^3/8/8/8/f'7/8/8/R6K^ C/ C/j",
+			"move": ["a1", "a4", null],
+			"legal": true,
+			"result": "4k^3/8/8/8/R7/8/8/7K^ 2C/ j/C",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-the-king-takes-a-prisoner",
+			"note": "the xiongqi King in check by a Prisoner takes it: a Cannon in the xiongqi hand",
+			"position": "4-k^3/4F'3/8/8/8/3S4/8/K^7 F'/ c/J",
+			"move": ["e8", "e7", null],
+			"legal": true,
+			"result": "8/4k^3/8/8/8/3S4/8/K^7 F'/c J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-a-cannon-takes-a-prisoner-over-a-screen",
+			"note": "a Prisoner is a piece like another on a Cannon's line: taken over one screen, it is a Cannon in the xiongqi hand, beside the one that took it",
+			"position": "c6k^/8/s7/8/F'7/8/8/4K^3 / c/J",
+			"move": ["a8", "a4", null],
+			"legal": true,
+			"result": "7k^/8/s7/8/c7/8/8/4K^3 /c J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-a-dropped-cannon-is-taken-a-prisoner-again",
+			"note": "the cycle is not limited: the Cannon come back and dropped is, captured, a Prisoner again",
+			"position": "8/4k^3/8/8/3c4/3S4/K^7/8 F'/ J/c",
+			"move": ["d3", "d4", null],
+			"legal": true,
+			"result": "8/4k^3/8/8/3S4/8/K^7/8 2F'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-steps-straight-forward",
+			"note": "the Prisoner steps as a Silver General: one square straight forward",
+			"position": "7k^/8/8/8/3F'4/8/8/K^7 F'/ J/c",
+			"move": ["d4", "d5", null],
+			"legal": true,
+			"result": "7k^/8/8/3F'4/8/8/8/K^7 F'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-steps-diagonally-forward",
+			"note": "… or one square along a forward diagonal",
+			"position": "7k^/8/8/8/3F'4/8/8/K^7 F'/ J/c",
+			"move": ["d4", "c5", null],
+			"legal": true,
+			"result": "7k^/8/8/2F'5/8/8/8/K^7 F'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-steps-diagonally-backward",
+			"note": "… or along a backward diagonal",
+			"position": "7k^/8/8/8/3F'4/8/8/K^7 F'/ J/c",
+			"move": ["d4", "e3", null],
+			"legal": true,
+			"result": "7k^/8/8/8/8/4F'3/8/K^7 F'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-never-steps-sideways",
+			"note": "never sideways (IllegalDestination)",
+			"position": "7k^/8/8/8/3F'4/8/8/K^7 F'/ J/c",
+			"move": ["d4", "e4", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-never-steps-straight-back",
+			"note": "never straight back (IllegalDestination)",
+			"position": "7k^/8/8/8/3F'4/8/8/K^7 F'/ J/c",
+			"move": ["d4", "d3", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-steps-one-square-only",
+			"note": "one square only (IllegalDestination)",
+			"position": "7k^/8/8/8/3F'4/8/8/K^7 F'/ J/c",
+			"move": ["d4", "d6", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-second-seat-prisoner-forward-is-the-ogi-players",
+			"note": "forward is the ōgi player's: toward rank 1 when ōgi is the second player",
+			"position": "K^7/8/8/8/3f'4/8/8/7k^ /f' j/C",
+			"move": ["d4", "d3", null],
+			"legal": true,
+			"result": "K^7/8/8/8/8/3f'4/8/7k^ /f' C/j",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-second-seat-prisoner-never-steps-toward-rank-8",
+			"note": "straight back for the second seat is toward rank 8 (IllegalDestination)",
+			"position": "K^7/8/8/8/3f'4/8/8/7k^ /f' j/C",
+			"move": ["d4", "d5", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-captures-as-it-steps",
+			"note": "the Prisoner captures on the squares it steps to; what it takes is a Fu in the ōgi hand",
+			"position": "7k^/8/8/4h3/3F'4/8/8/K^7 F'/ J/c",
+			"move": ["d4", "e5", null],
+			"legal": true,
+			"result": "7k^/8/8/4F'3/8/8/8/K^7 FF'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-enters-the-zone-unpromoted",
+			"note": "a move into the ōgi promotion zone offers the Prisoner nothing: it stays F'",
+			"position": "7k^/8/8/3F'4/8/8/8/K^7 F'/ J/c",
+			"move": ["d5", "d6", null],
+			"legal": true,
+			"result": "7k^/8/3F'4/8/8/8/8/K^7 F'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-promotion-refused-in-the-zone",
+			"note": "the Prisoner is no ōgi piece and never promotes: the Tokin's name is refused (IllegalPromotion)",
+			"position": "7k^/8/8/3F'4/8/8/8/K^7 F'/ J/c",
+			"move": ["d5", "d6", "tokin"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-reaches-its-last-rank-unpromoted",
+			"note": "on the last rank, where a Fu must promote, the Prisoner stands as it is",
+			"position": "7k^/3F'4/8/8/8/8/8/K^7 F'/ J/c",
+			"move": ["d7", "d8", null],
+			"legal": true,
+			"result": "3F'3k^/8/8/8/8/8/8/K^7 F'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-promotion-refused-on-the-last-rank",
+			"note": "though it steps as a Silver General, it does not promote as one (IllegalPromotion)",
+			"position": "7k^/3F'4/8/8/8/8/8/K^7 F'/ J/c",
+			"move": ["d7", "d8", "promotedsilver"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-steps-back-from-its-last-rank",
+			"note": "from its last rank the Prisoner has its two diagonal steps back",
+			"position": "3F'3k^/8/8/8/8/8/8/K^7 F'/ J/c",
+			"move": ["d8", "c7", null],
+			"legal": true,
+			"result": "7k^/2F'5/8/8/8/8/8/K^7 F'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-gives-check",
+			"note": "the Prisoner gives check on the squares it captures on: the xiongqi King bears -",
+			"position": "4k^3/8/4F'3/8/8/8/8/K^7 F'/ J/c",
+			"move": ["e6", "e7", null],
+			"legal": true,
+			"result": "4-k^3/4F'3/8/8/8/8/8/K^7 F'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-alone-between-the-royals-is-held-on-their-line",
+			"note": "an ōgi piece standing alone between the two royals may not leave their line: the face of the xiongqi King (LeavesRoyalInCheck)",
+			"position": "4k^3/8/8/8/4F'3/8/8/4K^3 F'/ J/c",
+			"move": ["e4", "d5", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-between-the-royals-steps-along-their-line",
+			"note": "it may step along the line, which stays closed",
+			"position": "4k^3/8/8/8/4F'3/8/8/4K^3 F'/ J/c",
+			"move": ["e4", "e5", null],
+			"legal": true,
+			"result": "4k^3/8/8/4F'3/8/8/8/4K^3 F'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-dropped-on-an-empty-square",
+			"note": "the ōgi player drops a Prisoner it holds, named prisoner: the token F' is placed as held",
+			"position": "7k^/8/8/8/8/8/8/K^7 FF'/c J/c",
+			"move": [null, "d4", "prisoner"],
+			"legal": true,
+			"result": "7k^/8/8/8/3F'4/8/8/K^7 F/c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-dropped-on-its-last-rank",
+			"note": "the Prisoner may be dropped on any empty square, the last rank included: it has a move from there",
+			"position": "7k^/8/8/8/8/8/8/K^7 FF'/c J/c",
+			"move": [null, "d8", "prisoner"],
+			"legal": true,
+			"result": "3F'3k^/8/8/8/8/8/8/K^7 F/c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-fu-not-dropped-on-the-last-rank",
+			"note": "the Fu beside it in the hand may not (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/K^7 FF'/c J/c",
+			"move": [null, "d8", "fu"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-not-dropped-on-an-occupied-square",
+			"note": "a drop never captures (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/K^7 FF'/c J/c",
+			"move": [null, "h8", "prisoner"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-cannon-not-dropped-by-the-ogi-player",
+			"note": "the Cannon in the xiongqi hand is not the ōgi player's to drop, and an ōgi player never holds one (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/K^7 FF'/c J/c",
+			"move": [null, "d4", "cannon"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-dropped-on-a-file-with-a-fu",
+			"note": "nifu does not concern the Prisoner as the piece dropped",
+			"position": "7k^/8/8/8/8/3F4/8/K^7 FF'/c J/c",
+			"move": [null, "d5", "prisoner"],
+			"legal": true,
+			"result": "7k^/8/8/3F'4/8/3F4/8/K^7 F/c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-fu-not-dropped-on-a-file-with-a-fu",
+			"note": "… and concerns the Fu as ever (IllegalDrop)",
+			"position": "7k^/8/8/8/8/3F4/8/K^7 FF'/c J/c",
+			"move": [null, "d5", "fu"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-fu-dropped-on-a-file-with-a-prisoner",
+			"note": "nifu does not count a Prisoner already on the file: it is no Fu",
+			"position": "7k^/8/8/8/8/3F'4/8/K^7 F/c J/c",
+			"move": [null, "d5", "fu"],
+			"legal": true,
+			"result": "7k^/8/8/3F4/8/3F'4/8/K^7 /c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-dropped-on-a-file-with-a-prisoner",
+			"note": "two Prisoners may stand on one file",
+			"position": "7k^/8/8/8/8/3F'4/8/K^7 F'/ J/c",
+			"move": [null, "d5", "prisoner"],
+			"legal": true,
+			"result": "7k^/8/8/3F'4/8/3F'4/8/K^7 / c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-named-with-a-fu-alone-in-hand",
+			"note": "the name is read in the vocabulary of the token's style: prisoner does not name the Fu (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/K^7 F/2c J/c",
+			"move": [null, "d4", "prisoner"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-fu-named-with-a-prisoner-alone-in-hand",
+			"note": "… and fu does not name the Prisoner (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/K^7 F'/c J/c",
+			"move": [null, "d4", "fu"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-dropped-with-check",
+			"note": "a dropped Prisoner may give check as it lands",
+			"position": "4k^3/8/8/8/8/8/8/K^7 F'/c J/c",
+			"move": [null, "e7", "prisoner"],
+			"legal": true,
+			"result": "4-k^3/4F'3/8/8/8/8/8/K^7 /c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-dropped-with-checkmate",
+			"note": "… or checkmate: uchifuzume does not concern it — the Cannon in the mated player's hand parries nothing here",
+			"position": "7k^/8/5N+S1/8/8/8/8/4K^3 F'/c J/c",
+			"move": [null, "h7", "prisoner"],
+			"legal": true,
+			"result": "7-k^/7F'/5N+S1/8/8/8/8/4K^3 /c c/J",
+			"status": "checkmate"
+		},
+		{
+			"id": "legality.ogi-xiongqi-fu-not-dropped-with-checkmate",
+			"note": "on the same square a Fu may not: uchifuzume (Uchifuzume)",
+			"position": "7k^/8/5N+S1/8/8/8/8/4K^3 F/2c J/c",
+			"move": [null, "h7", "fu"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-fu-dropped-with-check",
+			"note": "a Fu dropped with check that is no mate is admitted",
+			"position": "7k^/8/8/8/8/8/8/4K^3 F/2c J/c",
+			"move": [null, "h7", "fu"],
+			"legal": true,
+			"result": "7-k^/7F/8/8/8/8/8/4K^3 /2c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-dropped-between-the-royals-closes-the-face",
+			"note": "the face is parried by a dropped piece: the ōgi King is out of check and the xiongqi King loses its +",
+			"position": "4+k^3/8/8/8/8/8/8/4-K^3 F'/c J/c",
+			"move": [null, "e4", "prisoner"],
+			"legal": true,
+			"result": "4k^3/8/8/8/4F'3/8/8/4K^3 /c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-not-dropped-as-the-screen-of-a-cannon-aimed-at-its-king",
+			"note": "a single piece put between an unscreened Cannon and the King creates the screen (LeavesRoyalInCheck)",
+			"position": "k^7/8/8/4c3/8/8/8/4K^3 F'/ J/c",
+			"move": [null, "e3", "prisoner"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-dropped-as-a-second-piece-on-a-cannons-line",
+			"note": "a Cannon's check is parried by adding a second piece to the line",
+			"position": "k^7/8/4c3/8/8/8/4F3/4-K^3 F'/ J/c",
+			"move": [null, "e4", "prisoner"],
+			"legal": true,
+			"result": "k^7/8/4c3/8/4F'3/8/4F3/4K^3 / c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-dropped-on-a-horses-leg",
+			"note": "a piece dropped on the Horse's leg blocks its leap: the check is parried",
+			"position": "k^7/8/8/8/8/3h4/8/4-K^3 F'/c J/c",
+			"move": [null, "d2", "prisoner"],
+			"legal": true,
+			"result": "k^7/8/8/8/8/3h4/3F'4/4K^3 /c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-dropped-on-a-bears-eye",
+			"note": "a piece dropped on the Bear's eye blocks its two-square step: the check is parried",
+			"position": "k^7/8/8/8/8/2b5/8/4-K^3 F'/c J/c",
+			"move": [null, "d2", "prisoner"],
+			"legal": true,
+			"result": "k^7/8/8/8/8/2b5/3F'4/4K^3 /c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-second-seat-prisoner-dropped-on-rank-1",
+			"note": "ōgi second: the last rank is rank 1, and the Prisoner lands there",
+			"position": "K^7/8/8/8/8/8/8/7k^ C/f' j/C",
+			"move": [null, "d1", "prisoner"],
+			"legal": true,
+			"result": "K^7/8/8/8/8/8/8/3f'3k^ C/ C/j",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-cannon-dropped-on-an-empty-square",
+			"note": "the xiongqi player drops the Cannon it took back, named cannon, on any empty square",
+			"position": "7k^/8/8/8/8/8/8/K^7 F'/c c/J",
+			"move": [null, "d4", "cannon"],
+			"legal": true,
+			"result": "7k^/8/8/8/3c4/8/8/K^7 F'/ J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-cannon-dropped-on-the-first-rank",
+			"note": "no rank is kept from it",
+			"position": "7k^/8/8/8/8/8/8/K^7 F'/c c/J",
+			"move": [null, "d1", "cannon"],
+			"legal": true,
+			"result": "7k^/8/8/8/8/8/8/K^2c4 F'/ J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-cannon-dropped-with-check-over-a-screen",
+			"note": "a dropped Cannon gives check when one piece stands between it and the ōgi King",
+			"position": "k^7/8/8/8/8/8/4F3/4K^3 F'/c c/J",
+			"move": [null, "e6", "cannon"],
+			"legal": true,
+			"result": "k^7/8/4c3/8/8/8/4F3/4-K^3 F'/ J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-cannon-dropped-with-checkmate",
+			"note": "… and may deliver checkmate as it lands",
+			"position": "1r5k^/8/8/8/8/8/F7/K^7 /2c c/J",
+			"move": [null, "a5", "cannon"],
+			"legal": true,
+			"result": "1r5k^/8/8/c7/8/8/F7/-K^7 /c J/c",
+			"status": "checkmate"
+		},
+		{
+			"id": "legality.ogi-xiongqi-cannon-dropped-to-parry-a-check",
+			"note": "a xiongqi player in check with a Cannon in hand may parry by dropping it on the line",
+			"position": "7-k^/8/8/8/8/8/8/K^5RR /2c c/J",
+			"move": [null, "h4", "cannon"],
+			"legal": true,
+			"result": "7k^/8/8/8/7c/8/8/K^5RR /c J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-cannon-not-dropped-off-the-line-of-a-check",
+			"note": "a drop that does not parry leaves the King in check (LeavesRoyalInCheck)",
+			"position": "7-k^/8/8/8/8/8/8/K^5RR /2c c/J",
+			"move": [null, "d4", "cannon"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-cannon-not-dropped-on-an-occupied-square",
+			"note": "a drop never captures (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/K^7 F'/c c/J",
+			"move": [null, "a1", "cannon"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-inert-fu-not-dropped-by-the-xiongqi-player",
+			"note": "the ōgi tokens of the xiongqi hand are inert: they are in the ōgi player's case (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/K^7 F'/cF c/J",
+			"move": [null, "d4", "fu"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-prisoner-not-dropped-by-the-xiongqi-player",
+			"note": "the Prisoner of the ōgi hand is not the xiongqi player's to drop (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/K^7 F'/cF c/J",
+			"move": [null, "d4", "prisoner"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-chariot-never-dropped",
+			"note": "the Cannon is the only piece a xiongqi player drops: no other name is in its hand's vocabulary (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/K^7 F'/cR c/J",
+			"move": [null, "d4", "chariot"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-cannon-not-dropped-from-an-empty-hand",
+			"note": "hand availability: no Cannon is held (IllegalDrop)",
+			"position": "7k^/8/8/8/8/8/8/K^7 2F'/F c/J",
+			"move": [null, "d4", "cannon"],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-second-seat-cannon-dropped",
+			"note": "xiongqi first: the Cannon is uppercase",
+			"position": "K^7/8/8/8/8/8/8/7k^ C/f' C/j",
+			"move": [null, "d4", "cannon"],
+			"legal": true,
+			"result": "K^7/8/8/8/3C4/8/8/7k^ /f' j/C",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-check-parried-by-a-cannon-in-hand-is-no-mate",
+			"note": "the xiongqi King has no move and no capture, but its player holds a Cannon to put on the line: ongoing",
+			"position": "7k^/8/8/8/8/8/R7/K^5R1 /2c J/c",
+			"move": ["a2", "h2", null],
+			"legal": true,
+			"result": "7-k^/8/8/8/8/8/7R/K^5R1 /2c c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-check-with-no-cannon-in-hand-is-mate",
+			"note": "the same check with the two Cannons in the ōgi camp, as Prisoners: checkmate",
+			"position": "7k^/8/8/8/8/8/R7/K^5R1 2F'/ J/c",
+			"move": ["a2", "h2", null],
+			"legal": true,
+			"result": "7-k^/8/8/8/8/8/7R/K^5R1 2F'/ c/J",
+			"status": "checkmate"
+		},
+		{
+			"id": "legality.ogi-xiongqi-no-board-move-but-a-prisoner-to-drop-is-no-stalemate",
+			"note": "the ōgi King has no move, but its player holds a Prisoner to drop: ongoing",
+			"position": "1r5k^/8/8/8/8/7r/8/K^7 F'/c c/J",
+			"move": ["h3", "h2", null],
+			"legal": true,
+			"result": "1r5k^/8/8/8/8/8/7r/K^7 F'/c J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-no-board-move-and-an-empty-hand-is-stalemate",
+			"note": "the same position with the ōgi hand empty: stalemate",
+			"position": "1r5k^/8/8/8/8/7r/8/K^7 /2c c/J",
+			"move": ["h3", "h2", null],
+			"legal": true,
+			"result": "1r5k^/8/8/8/8/8/7r/K^7 /2c J/c",
+			"status": "stalemate"
+		},
+		{
+			"id": "legality.ogi-xiongqi-two-lone-kings-and-cannons-in-hand-are-no-dead-position",
+			"note": "the xiongqi King takes the last ōgi piece on the board: two lone Kings, and Cannons to drop — ongoing",
+			"position": "8/4-k^3/4F'3/8/8/8/8/K^7 /c c/J",
+			"move": ["e7", "e6", null],
+			"legal": true,
+			"result": "8/8/4k^3/8/8/8/8/K^7 /2c J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-two-lone-kings-and-prisoners-in-hand-are-no-dead-position",
+			"note": "the ōgi King takes the last xiongqi piece on the board: two lone Kings, and Prisoners to drop — ongoing",
+			"position": "7k^/8/8/8/8/8/1c6/K^7 F'/ J/c",
+			"move": ["a1", "b2", null],
+			"legal": true,
+			"result": "7k^/8/8/8/8/8/1K^6/8 2F'/ c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-ogi-king-may-not-step-onto-an-open-line-of-the-xiongqi-king",
+			"note": "the xiongqi King gives check along every open file and rank: the ōgi King may not step onto one (LeavesRoyalInCheck)",
+			"position": "4k^3/8/8/8/8/8/8/3K^4 F'/c J/c",
+			"move": ["d1", "e1", null],
+			"legal": false
+		},
+		{
+			"id": "legality.ogi-xiongqi-xiongqi-king-steps-onto-an-open-line-with-the-ogi-king",
+			"note": "the ōgi King gives no such check back: the xiongqi King steps onto the line, bears +, and the ōgi King is in check",
+			"position": "3k^4/8/8/8/8/8/8/4K^3 F'/c c/J",
+			"move": ["d8", "e8", null],
+			"legal": true,
+			"result": "4+k^3/8/8/8/8/8/8/4-K^3 F'/c J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-xiongqi-piece-leaving-the-line-gives-check-by-discovery",
+			"note": "a xiongqi piece that leaves the line between the two royals opens the face",
+			"position": "4k^3/8/8/4h3/8/8/8/4K^3 F'/c c/J",
+			"move": ["e5", "c6", null],
+			"legal": true,
+			"result": "4+k^3/8/2h5/8/8/8/8/4-K^3 F'/c J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-soldier-crosses-its-river-against-ogi",
+			"note": "the river marker is the position's: the Soldier that crosses is written +s",
+			"position": "7k^/8/8/3s4/8/8/8/K^7 F'/c c/J",
+			"move": ["d5", "d4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/3+s4/8/8/K^7 F'/c J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-soldier-across-its-river-takes-sideways-an-ogi-piece",
+			"note": "the Soldier across its river takes sideways; the Fu it takes is inert in the xiongqi hand",
+			"position": "7k^/8/8/8/3+sF3/8/8/K^7 F'/c c/J",
+			"move": ["d4", "e4", null],
+			"legal": true,
+			"result": "7k^/8/8/8/4+s3/8/8/K^7 F'/cF J/c",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-initial-position-a-first-move",
+			"note": "ōgi first: the initial position of the pairing, the Gold General promoted from the start (+G)",
+			"position": "rhbek^bhr/1c4c1/s1ssss1s/8/8/FFFFFFFF/1B4R1/LNS+GK^SNL / J/c",
+			"move": ["g3", "g4", null],
+			"legal": true,
+			"result": "rhbek^bhr/1c4c1/s1ssss1s/8/6F1/FFFFFF1F/1B4R1/LNS+GK^SNL / c/J",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-initial-position-a-cannon-takes-the-rook",
+			"note": "xiongqi first: from the first move a Cannon takes the Rook over the Fu of its file — an inert Rook in the xiongqi hand",
+			"position": "lns+gk^snl/1r4b1/ffffffff/8/8/S1SSSS1S/1C4C1/RHBEK^BHR / C/j",
+			"move": ["b2", "b7", null],
+			"legal": true,
+			"result": "lns+gk^snl/1C4b1/ffffffff/8/8/S1SSSS1S/6C1/RHBEK^BHR r/ j/C",
+			"status": "ongoing"
+		},
+		{
+			"id": "legality.ogi-xiongqi-initial-position-the-cannon-is-taken-back",
+			"note": "… and is taken back: a Prisoner in the ōgi hand",
+			"position": "lns+gk^snl/1C4b1/ffffffff/8/8/S1SSSS1S/6C1/RHBEK^BHR r/ j/C",
+			"move": ["c8", "b7", null],
+			"legal": true,
+			"result": "ln1+gk^snl/1s4b1/ffffffff/8/8/S1SSSS1S/6C1/RHBEK^BHR r/f' C/j",
+			"status": "ongoing"
 		}
 	]
 }

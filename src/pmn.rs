@@ -13,11 +13,11 @@
 //! | Effect | PMN | Example |
 //! |---|---|---|
 //! | move to an empty square | `src-dst` | `e2-e4` |
-//! | ordinary capture | `src+dst[/captured]` | `e4+d5`, `e1+d1/F` |
+//! | ordinary capture | `src+dst[/captured]` | `e4+d5`, `e1+d1/F`, `d3+d4/F'`, `e8+e7/c` |
 //! | castling | `src~dst` (the royal's squares) | `e1~g1` |
 //! | en passant | `src~dst[/captured]` (the capturer's squares) | `b5~a6` |
 //! | promotion | `src-dst=actor`, `src+dst=actor[/captured]` | `a7-a8=Q`, `d5-d6=+S`, `b3+b1=+r/l` |
-//! | drop | `piece*dst` | `F*e4`, `g*f7` |
+//! | drop | `piece*dst` | `F*e4`, `g*f7`, `F'*e7`, `c*d4` |
 //!
 //! - `~` is written for a castling and for an en passant capture, and for
 //!   nothing else; `+` for a capture on the destination square; `-` otherwise.
@@ -29,11 +29,16 @@
 //!   written.
 //! - `/captured` is present if and only if the move captures and the token that
 //!   enters the capturer's hand is another piece than the one captured — by its
-//!   letter, its case, or its promotion: always for an ōgi capturer; for a
-//!   chess or xiongqi capturer, only when the victim is a promoted ōgi piece,
-//!   which enters the hand demoted (`/r` for a Dragon).
-//! - A drop names the dropped piece: the hand token, bare, in the dropper's
-//!   case. A drop without its piece is **malformed** for SEI (`invalid`).
+//!   letter, its case, or its promotion: always for an ōgi capturer — a Fu
+//!   (`/F`), or, for a xiongqi Cannon, a Prisoner (`/F'`); for a chess or
+//!   xiongqi capturer, only when the victim is a promoted ōgi piece, which
+//!   enters the hand demoted (`/r` for a Dragon), or, for a xiongqi capturer,
+//!   a Prisoner, which comes back a Cannon (`/c`) (*Kernel — Sanki* §I.6).
+//! - A drop names the dropped piece: the hand token as held — without a
+//!   state, in the dropper's case, and, for the Prisoner an ōgi player drops
+//!   against xiongqi, under its derivation marker (`F'*e7`), which tells it
+//!   from the Fu (`F*e7`). A drop without its piece is **malformed** for SEI
+//!   (`invalid`).
 //!
 //! [`to_pmn`] derives the string of a legal move from the position, through the
 //! legality layer's [`Effect`]; [`from_pmn`] reads the content back, structurally;
@@ -74,8 +79,9 @@ pub enum PmnError {
     /// A PMN form that no Sanki move takes: the Pass Move, a static capture, an
     /// in-place mutation, a drop with capture (SEI: `illegal`).
     UnsupportedForm,
-    /// A dropped or promotion piece that the mover's variant does not name, or
-    /// a token no hand holds (a marked or derived drop piece) (SEI: `illegal`).
+    /// A dropped or promotion piece that no vocabulary of the pairing names,
+    /// or a token no hand holds — a drop piece under a state or the terminal
+    /// marker (SEI: `illegal`).
     UnknownPiece,
     /// The move the string names is not legal in the position (SEI: `illegal`).
     Illegal(IllegalReason),
@@ -185,7 +191,7 @@ pub fn from_pmn(position: &Position, pmn: &str) -> Result<Move, PmnError> {
         return Err(PmnError::UnsupportedForm);
     }
     if let Some((piece, rest)) = pmn.split_once('*') {
-        return read_drop(variant, piece, rest);
+        return read_drop(position, piece, rest);
     }
     if pmn.contains('.') {
         return Err(PmnError::UnsupportedForm);
@@ -197,7 +203,15 @@ pub fn from_pmn(position: &Position, pmn: &str) -> Result<Move, PmnError> {
 }
 
 /// Reads a drop `piece*dst`: `piece` is the part before `*`, `rest` the part after.
-fn read_drop(variant: Variant, piece: &str, rest: &str) -> Result<Move, PmnError> {
+///
+/// The piece is named in the vocabulary of the variant of its **style**
+/// (*Kernel — Sanki* §I.4, condition 1): the mover's own for a bare token;
+/// the other player's for a derived one, between two different variants —
+/// the Prisoner an ōgi player drops against xiongqi, `F'`. Between two
+/// players of one style the derivation marker selects nothing (§I.2): the
+/// token is the piece it spells, and whether the hand holds it so written is
+/// canonicity's ([`parse_canonical`]).
+fn read_drop(position: &Position, piece: &str, rest: &str) -> Result<Move, PmnError> {
     if piece.is_empty() {
         return Err(PmnError::DropWithoutPiece);
     }
@@ -207,15 +221,16 @@ fn read_drop(variant: Variant, piece: &str, rest: &str) -> Result<Move, PmnError
     }
     let to = read_square(rest)?;
     let epin = Epin::parse(piece).map_err(|_| PmnError::Malformed)?;
-    if !matches!(epin.state(), sashite_epin::State::Normal)
-        || epin.is_terminal()
-        || epin.is_derived()
-    {
+    if !matches!(epin.state(), sashite_epin::State::Normal) || epin.is_terminal() {
         // A well-formed token that no hand holds.
         return Err(PmnError::UnknownPiece);
     }
-    let name = ActorName::for_letter(variant, epin.letter().as_char().to_ascii_uppercase())
-        .ok_or(PmnError::UnknownPiece)?;
+    let variants = position.variants();
+    let foreign = epin.is_derived() && variants.first != variants.second;
+    let side = position.active_side();
+    let style = variants.variant_of(if foreign { side.flip() } else { side });
+    let letter = epin.letter().as_char().to_ascii_uppercase();
+    let name = ActorName::for_held(style, letter, foreign).ok_or(PmnError::UnknownPiece)?;
     Ok(Move::Drop { piece: name, to })
 }
 
@@ -521,6 +536,65 @@ mod tests {
             r#"[null,"d5","knight"]"#,
             "n*d5",
         ),
+        // Ōgi against xiongqi (*Kernel — Sanki* §I.6). An ōgi capturer of a
+        // xiongqi piece: a Fu…
+        (
+            "7k^/8/8/8/+s7/8/8/R3K^3 / J/c",
+            r#"["a1","a4",null]"#,
+            "a1+a4/F",
+        ),
+        // … but of the Cannon, which is turned: a Prisoner, `/F'`.
+        (
+            "7k^/8/8/8/c7/8/8/R3K^3 / J/c",
+            r#"["a1","a4",null]"#,
+            "a1+a4/F'",
+        ),
+        // A xiongqi capturer of an ōgi piece: no suffix, the piece is kept…
+        (
+            "r6k^/8/8/8/F7/8/8/4K^3 / c/J",
+            r#"["a8","a4",null]"#,
+            "a8+a4",
+        ),
+        // … but of a Prisoner, which is returned: its Cannon again, `/c`.
+        (
+            "r6k^/8/8/8/F'7/8/8/4K^3 / c/J",
+            r#"["a8","a4",null]"#,
+            "a8+a4/c",
+        ),
+        // A Prisoner's board move: no suffix, even into the ōgi zone.
+        (
+            "7k^/8/8/3F'4/8/8/8/4K^3 / J/c",
+            r#"["d5","d6",null]"#,
+            "d5-d6",
+        ),
+        // E5 drops: the hand token as held — the Prisoner under its
+        // derivation marker, the Fu bare, the xiongqi player's Cannon.
+        (
+            "7k^/8/8/8/8/8/8/4K^3 FF'/ J/c",
+            r#"[null,"e7","prisoner"]"#,
+            "F'*e7",
+        ),
+        (
+            "7k^/8/8/8/8/8/8/4K^3 FF'/ J/c",
+            r#"[null,"e7","fu"]"#,
+            "F*e7",
+        ),
+        (
+            "7k^/8/8/8/8/8/8/4K^3 /c c/J",
+            r#"[null,"d4","cannon"]"#,
+            "c*d4",
+        ),
+        // The seats swapped.
+        (
+            "7K^/8/8/8/8/8/8/4k^3 C/f' C/j",
+            r#"[null,"d4","cannon"]"#,
+            "C*d4",
+        ),
+        (
+            "7K^/8/8/8/8/8/8/4k^3 C/f' j/C",
+            r#"[null,"e2","prisoner"]"#,
+            "f'*e2",
+        ),
     ];
 
     #[test]
@@ -655,5 +729,126 @@ mod tests {
             parse_canonical(&p, "e1-e3"),
             Err(PmnError::Illegal(_))
         ));
+    }
+
+    #[test]
+    fn the_marker_selects_nothing_in_a_drop_between_two_players_of_one_style() {
+        // *Kernel — Sanki* §I.2: between two ōgi players `F'` is the Fu it
+        // spells. Read as the Fu, it is the canonical string of the drop
+        // exactly when the hand holds the token so written — a hand no rule
+        // fills, but one a position may show —, so that the string `to_pmn`
+        // writes for a legal drop is always one `parse_canonical` accepts.
+        let fu = content(r#"[null,"e4","fu"]"#);
+        let bare = position("4k^3/8/8/8/8/8/8/4K^3 F/ J/j");
+        assert_eq!(from_pmn(&bare, "F'*e4"), Ok(fu.clone()));
+        assert_eq!(
+            parse_canonical(&bare, "F'*e4"),
+            Err(PmnError::NotCanonical {
+                canonical: "F*e4".to_owned()
+            })
+        );
+        let marked = position("4k^3/8/8/8/8/8/8/4K^3 F'/ J/j");
+        assert_eq!(to_pmn(&marked, &fu).as_deref(), Ok("F'*e4"));
+        assert_eq!(parse_canonical(&marked, "F'*e4"), Ok(fu.clone()));
+        assert_eq!(
+            parse_canonical(&marked, "F*e4"),
+            Err(PmnError::NotCanonical {
+                canonical: "F'*e4".to_owned()
+            })
+        );
+        // Between two xiongqi players, likewise: `C'` is the Cannon it
+        // spells; and `F'` is the letter `F`, which xiongqi does not have in
+        // a camp of its own — no Prisoner without another style to face.
+        let cannon = content(r#"[null,"e4","cannon"]"#);
+        let mirror = position("k^7/8/8/8/8/8/8/4K^3 C'/ C/c");
+        assert_eq!(to_pmn(&mirror, &cannon).as_deref(), Ok("C'*e4"));
+        assert_eq!(parse_canonical(&mirror, "C'*e4"), Ok(cannon));
+        for unknown in ["F'*e4", "f'*e4", "F*e4"] {
+            assert_eq!(
+                from_pmn(&mirror, unknown),
+                Err(PmnError::UnknownPiece),
+                "{unknown}"
+            );
+        }
+        // Every legal drop of these hands round-trips.
+        for feen in [
+            "4k^3/8/8/8/8/8/8/4K^3 F'/ J/j",
+            "4k^3/8/8/8/8/8/8/4K^3 FF'/ J/j",
+            "k^7/8/8/8/8/8/8/4K^3 C'/ C/c",
+            "7k^/8/8/8/8/8/8/4K^3 FF'/c J/c",
+            "7k^/8/8/8/8/8/8/4K^3 FF'/c c/J",
+        ] {
+            let p = position(feen);
+            let mut drops = 0;
+            for mv in crate::engine::legal_moves(&p) {
+                if mv.is_drop() {
+                    let written = to_pmn(&p, &mv).expect("a legal drop");
+                    assert_eq!(parse_canonical(&p, &written), Ok(mv), "{feen} {written}");
+                    drops += 1;
+                }
+            }
+            assert!(drops > 50, "{feen}");
+        }
+    }
+
+    #[test]
+    fn a_dropped_piece_is_named_in_the_vocabulary_of_its_style() {
+        use crate::domain::outcome::IllegalReason;
+        // Ōgi against xiongqi, the ōgi player to move: `F'` is the Prisoner,
+        // whether or not the hand holds one — that is legality's.
+        let ogi = position("7k^/8/8/8/8/8/8/4K^3 F/c J/c");
+        assert_eq!(
+            from_pmn(&ogi, "F'*e4"),
+            Ok(content(r#"[null,"e4","prisoner"]"#))
+        );
+        assert_eq!(
+            parse_canonical(&ogi, "F'*e4"),
+            Err(PmnError::Illegal(IllegalReason::IllegalDrop))
+        );
+        assert_eq!(from_pmn(&ogi, "F*e4"), Ok(content(r#"[null,"e4","fu"]"#)));
+        // The Cannon is no piece of the ōgi vocabulary, in either case, and
+        // no ōgi piece but the Prisoner is derived.
+        for unknown in ["C*e4", "c*e4", "C'*e4", "R'*e4", "S'*e4", "+F'*e4"] {
+            assert_eq!(
+                from_pmn(&ogi, unknown),
+                Err(PmnError::UnknownPiece),
+                "{unknown}"
+            );
+        }
+        // The xiongqi player to move: its Cannon, and nothing else — not the
+        // Fu, not the Prisoner, not a Chariot.
+        let xiongqi = position("7k^/8/8/8/8/8/8/4K^3 F/c c/J");
+        assert_eq!(
+            from_pmn(&xiongqi, "c*e4"),
+            Ok(content(r#"[null,"e4","cannon"]"#))
+        );
+        assert_eq!(
+            parse_canonical(&xiongqi, "c*e4"),
+            from_pmn(&xiongqi, "c*e4")
+        );
+        for unknown in ["F*e4", "f*e4", "F'*e4", "f'*e4", "r*e4", "s*e4", "c'*e4"] {
+            assert_eq!(
+                from_pmn(&xiongqi, unknown),
+                Err(PmnError::UnknownPiece),
+                "{unknown}"
+            );
+        }
+        // The wrong case reads as the piece, then fails canonicity.
+        assert_eq!(
+            parse_canonical(&xiongqi, "C*e4"),
+            Err(PmnError::NotCanonical {
+                canonical: "c*e4".to_owned()
+            })
+        );
+        // Against chess no table lists a derived piece.
+        let chess = position("4k^3/8/8/8/8/8/8/4K^3 F/ J/w");
+        assert_eq!(from_pmn(&chess, "F'*e4"), Err(PmnError::UnknownPiece));
+        // No xiongqi player holds a Cannon to drop against chess or against
+        // xiongqi; the name is its table's all the same.
+        let cw = position("k^7/8/8/8/8/8/8/4K^3 / C/w");
+        assert_eq!(
+            parse_canonical(&cw, "C*e4"),
+            Err(PmnError::Illegal(IllegalReason::IllegalDrop))
+        );
     }
 }

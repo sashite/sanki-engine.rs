@@ -17,7 +17,11 @@
 //!   promoted piece (the Tokin to a Fu, the Free Gold to a Gold General); the
 //!   resulting hand is *inert* (wrong case);
 //! - an **ōgi** capturer converts a non-ōgi piece into a **Fu of its own side**
-//!   (droppable), and flips the side of an ōgi piece, demoted if promoted.
+//!   (droppable), and flips the side of an ōgi piece, demoted if promoted;
+//! - between ōgi and xiongqi the **Cannon changes camp** at each capture: an
+//!   ōgi capturer holds it as a **Prisoner** (`F'`, droppable), and a xiongqi
+//!   capturer who takes the Prisoner back holds its **Cannon** again, in its
+//!   own case (droppable).
 //!
 //! Common setup: the capturer's Rook/Chariot (first player) is on `a1`, the
 //! captured piece (second player) on `a5`; the move is always the capture
@@ -99,18 +103,40 @@ fn captures_transform_the_piece_in_hand() {
             "7k^/8/8/r7/8/8/8/R3K^3 / J/w",
             "7k^/8/8/R7/8/8/8/4K^3 F/ w/J",
         ),
-        // --- Ōgi vs Xiongqi (interactions-ogi-xiongqi.md) ---
+        // --- Ōgi vs Xiongqi (interactions-ogi-xiongqi.md, "All capture
+        // cases": five rows) ---
         // Case 1: xiongqi takes an ōgi Tokin -> demoted Fu, inert.
         (
             "xiongqi <- ōgi tokin (case 1)",
             "7k^/8/8/+f7/8/8/8/R3K^3 / C/j",
             "7k^/8/8/R7/8/8/8/4K^3 f/ j/C",
         ),
-        // Case 3: ōgi takes a xiongqi piece -> ōgi Fu, droppable.
+        // Case 2: xiongqi takes an unpromoted ōgi piece -> identity, inert.
         (
-            "ōgi <- xiongqi (case 3)",
+            "xiongqi <- ōgi rook (case 2)",
+            "7k^/8/8/r7/8/8/8/R3K^3 / C/j",
+            "7k^/8/8/R7/8/8/8/4K^3 r/ j/C",
+        ),
+        // Case 3: xiongqi takes a Prisoner -> its own Cannon again, in its
+        // own case, droppable.
+        (
+            "xiongqi <- prisoner (case 3)",
+            "7k^/8/8/f'7/8/8/8/R3K^3 / C/j",
+            "7k^/8/8/R7/8/8/8/4K^3 C/ j/C",
+        ),
+        // Case 4: ōgi takes a xiongqi piece that is not the Cannon -> ōgi
+        // Fu, droppable.
+        (
+            "ōgi <- xiongqi horse (case 4)",
             "7k^/8/8/h7/8/8/8/R3K^3 / J/c",
             "7k^/8/8/R7/8/8/8/4K^3 F/ c/J",
+        ),
+        // Case 5: ōgi takes the Cannon -> a Prisoner, the style kept, in the
+        // ōgi player's case, droppable.
+        (
+            "ōgi <- xiongqi cannon (case 5)",
+            "7k^/8/8/c7/8/8/8/R3K^3 / J/c",
+            "7k^/8/8/R7/8/8/8/4K^3 F'/ c/J",
         ),
         // --- Chess vs Xiongqi (interactions-chess-xiongqi.md) ---
         // Case 1: chess takes a xiongqi piece -> identity, inert.

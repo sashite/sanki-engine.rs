@@ -1,7 +1,11 @@
 //! Canonical PMN — the correspondence with the Ply content, checked against the
 //! rules document (*SEI Rules Document — Sanki*) — for ōgi, as its revision
 //! note announces for `sashite.sanki.kernel/2`: the actor suffix names the
-//! `+`-marked target, and every demoted piece has its capture suffix.
+//! `+`-marked target, and every demoted piece has its capture suffix — and,
+//! for the pairing ōgi–xiongqi, as *Kernel — Sanki* §I.6 has it: the hand
+//! token of a turned and of a returned capture is written (`/F'`, `/c`), and
+//! a drop names the hand token as held (`F'*e7` for a Prisoner, `c*d4` for
+//! the Cannon a xiongqi player takes back).
 //!
 //! Two sources of moves:
 //!
@@ -88,6 +92,16 @@ fn in_ogi_zone(side: Side, square: Square) -> bool {
     ranks_to_go(side, square) < 3
 }
 
+/// The **Prisoner**: a token under the derivation marker, between two
+/// different variants — a piece of the other player's style in its own
+/// side's camp (`interactions-ogi-xiongqi.md` § The derivation marker and
+/// the Prisoner). Between two players of one style the marker selects
+/// nothing.
+fn is_prisoner(piece: Piece, position: &Position) -> bool {
+    piece.epin().is_derived()
+        && position.variant_of(Side::First) != position.variant_of(Side::Second)
+}
+
 /// An unpromoted ōgi piece that would never move again from `square`.
 fn ogi_stuck(piece: Piece, square: Square) -> bool {
     let to_go = ranks_to_go(piece.side(), square);
@@ -135,12 +149,38 @@ fn expected_pmn(before: &Position, mv: &Move, after: &Position) -> (String, &'st
                 .expect("the dropped piece stands on `to`");
             assert!(dropped.is_normal() && !dropped.is_royal(), "a drop is bare");
             assert_eq!(dropped.side(), mover_side);
-            assert_eq!(mover_variant, Variant::Ogi, "only ōgi drops");
-            assert_eq!(
-                name.letter_for(Variant::Ogi),
-                Some(cased(dropped).to_ascii_uppercase())
-            );
+            // An ōgi player drops its own pieces under their names, and its
+            // Prisoner; a xiongqi player the Cannon it has taken back, and
+            // against ōgi alone; chess nothing.
+            let letter = cased(dropped).to_ascii_uppercase();
+            let expected_name = if is_prisoner(dropped, before) {
+                assert_eq!(
+                    (mover_variant, victim_variant),
+                    (Variant::Ogi, Variant::Xiongqi)
+                );
+                assert_eq!(letter, 'F');
+                *PRISONER_DROPS.lock().unwrap() += 1;
+                "prisoner"
+            } else {
+                match (mover_variant, letter) {
+                    (Variant::Ogi, 'F') => "fu",
+                    (Variant::Ogi, 'L') => "lance",
+                    (Variant::Ogi, 'N') => "knight",
+                    (Variant::Ogi, 'S') => "silver",
+                    (Variant::Ogi, 'G') => "gold",
+                    (Variant::Ogi, 'B') => "bishop",
+                    (Variant::Ogi, 'R') => "rook",
+                    (Variant::Xiongqi, 'C') => {
+                        assert_eq!(victim_variant, Variant::Ogi, "a Cannon comes back from ōgi");
+                        *CANNON_DROPS.lock().unwrap() += 1;
+                        "cannon"
+                    }
+                    other => panic!("{other:?} is never dropped"),
+                }
+            };
+            assert_eq!(name.as_str(), expected_name);
             assert!(my_gain.is_empty());
+            // The hand token as held: the Prisoner under its marker.
             (format!("{dropped}*{to}"), "E5 drop")
         }
         Move::Board { from, to, actor } => {
@@ -191,7 +231,12 @@ fn expected_pmn(before: &Position, mv: &Move, after: &Position) -> (String, &'st
             // Actor suffix: iff the move promotes — the piece that arrived is
             // another piece than the one that left.
             let promotes = identity(mover, mover_variant) != identity(arrived, mover_variant);
-            if promotes {
+            if is_prisoner(mover, before) {
+                // The Prisoner is no ōgi piece: it never promotes, in the
+                // zone or out of it, and stands unpromoted on its last rank.
+                assert!(!promotes && actor.is_none());
+                assert_eq!(arrived, mover);
+            } else if promotes {
                 assert!(!arrived.is_royal() && !mover.is_royal());
                 let name = actor.as_ref().expect("a promotion is named");
                 out.push('=');
@@ -263,14 +308,21 @@ fn expected_pmn(before: &Position, mv: &Move, after: &Position) -> (String, &'st
                     assert_eq!(my_gain.len(), 1, "one token enters the capturer's hand");
                     let (token, n) = &my_gain[0];
                     assert_eq!(*n, 1);
-                    let expected_token =
-                        expected_hand_token(victim, mover_variant, victim_variant, mover_side);
-                    assert_eq!(*token, expected_token.to_string());
-                    let demoted = victim_variant == Variant::Ogi && victim.is_enhanced();
+                    let prisoner = is_prisoner(victim, before);
+                    let expected_token = expected_hand_token(
+                        victim,
+                        prisoner,
+                        mover_variant,
+                        victim_variant,
+                        mover_side,
+                    );
+                    assert_eq!(*token, expected_token);
+                    let demoted =
+                        victim_variant == Variant::Ogi && victim.is_enhanced() && !prisoner;
                     if *token != cased(victim).to_string() || demoted {
                         assert!(
-                            mover_variant == Variant::Ogi || demoted,
-                            "an ōgi capturer always mutates; others only demote"
+                            mover_variant == Variant::Ogi || demoted || prisoner,
+                            "an ōgi capturer always mutates; others only demote, or take back"
                         );
                         out.push('/');
                         out.push_str(token);
@@ -286,33 +338,51 @@ fn expected_pmn(before: &Position, mv: &Move, after: &Position) -> (String, &'st
 }
 
 /// The capture parameters of the three variants, as the rules document states
-/// them (Kernel — Sanki §I.6, as the module applies them).
+/// them (Kernel — Sanki §I.6, as the module applies them; the tables of
+/// "All capture cases" of the three interaction documents). `prisoner`: the
+/// victim is a Prisoner, a piece of the capturer's own style.
 fn expected_hand_token(
     victim: Piece,
+    prisoner: bool,
     capturer: Variant,
     victim_variant: Variant,
     capturer_side: Side,
-) -> char {
+) -> String {
+    let in_capturer_case = |letter: char| match capturer_side {
+        Side::First => letter.to_ascii_uppercase(),
+        Side::Second => letter.to_ascii_lowercase(),
+    };
     // The state is stripped — which, for an ōgi piece, is its demotion.
     let base = cased(victim);
+    if prisoner {
+        // Only an ōgi player holds one, and only a xiongqi player takes it:
+        // its own Cannon again, in its own case.
+        assert_eq!((capturer, victim_variant), (Variant::Xiongqi, Variant::Ogi));
+        assert_eq!(base.to_ascii_uppercase(), 'F');
+        *RETURNED.lock().unwrap() += 1;
+        return in_capturer_case('C').to_string();
+    }
     match capturer {
-        Variant::Chess | Variant::Xiongqi => base,
-        Variant::Ogi => {
-            let fu = match capturer_side {
-                Side::First => 'F',
-                Side::Second => 'f',
-            };
-            if victim_variant != Variant::Ogi {
-                fu
-            } else {
-                match capturer_side {
-                    Side::First => base.to_ascii_uppercase(),
-                    Side::Second => base.to_ascii_lowercase(),
-                }
+        Variant::Chess | Variant::Xiongqi => base.to_string(),
+        Variant::Ogi => match victim_variant {
+            Variant::Ogi => in_capturer_case(base).to_string(),
+            // The Cannon changes camp and keeps its style: a Prisoner.
+            Variant::Xiongqi if base.eq_ignore_ascii_case(&'C') => {
+                *TURNED.lock().unwrap() += 1;
+                format!("{}'", in_capturer_case('F'))
             }
-        }
+            // Every other piece of another variant: a Fu.
+            Variant::Chess | Variant::Xiongqi => in_capturer_case('F').to_string(),
+        },
     }
 }
+
+/// Cannons turned into Prisoners, Prisoners returned as Cannons, and drops of
+/// each: the pairing ōgi–xiongqi must have exercised the four.
+static TURNED: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+static RETURNED: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+static PRISONER_DROPS: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+static CANNON_DROPS: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
 
 /// Ōgi moves that could have promoted and did not (the choice is exercised).
 static DECLINED: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
@@ -461,6 +531,72 @@ fn corpus_vectors_derive_and_round_trip() {
             "d1+d4/F",
         ),
         ("legality.chess-ogi-chess-captures-a-free-gold", "d1+d4/g"),
+        // Ōgi against xiongqi: what each capture puts in the hand…
+        (
+            "legality.ogi-xiongqi-ogi-captures-a-soldier-across-its-river-as-a-fu",
+            "a1+a4/F",
+        ),
+        (
+            "legality.ogi-xiongqi-ogi-captures-a-cannon-as-a-prisoner",
+            "a1+a4/F'",
+        ),
+        (
+            "legality.ogi-xiongqi-second-seat-ogi-captures-a-cannon-as-a-lowercase-prisoner",
+            "a8+a4/f'",
+        ),
+        (
+            "legality.ogi-xiongqi-xiongqi-captures-a-fu-kept-as-it-is",
+            "a8+a4",
+        ),
+        (
+            "legality.ogi-xiongqi-xiongqi-captures-a-dragon-demoted-and-inert",
+            "a8+a4/R",
+        ),
+        (
+            "legality.ogi-xiongqi-xiongqi-takes-back-a-prisoner-its-cannon-again",
+            "a8+a4/c",
+        ),
+        (
+            "legality.ogi-xiongqi-second-seat-xiongqi-takes-back-a-prisoner",
+            "a1+a4/C",
+        ),
+        ("legality.ogi-xiongqi-the-king-takes-a-prisoner", "e8+e7/c"),
+        // … and the drops of both players: the hand token as held.
+        (
+            "legality.ogi-xiongqi-prisoner-dropped-on-an-empty-square",
+            "F'*d4",
+        ),
+        (
+            "legality.ogi-xiongqi-prisoner-dropped-on-its-last-rank",
+            "F'*d8",
+        ),
+        (
+            "legality.ogi-xiongqi-fu-dropped-on-a-file-with-a-prisoner",
+            "F*d5",
+        ),
+        (
+            "legality.ogi-xiongqi-second-seat-prisoner-dropped-on-rank-1",
+            "f'*d1",
+        ),
+        (
+            "legality.ogi-xiongqi-cannon-dropped-on-an-empty-square",
+            "c*d4",
+        ),
+        ("legality.ogi-xiongqi-second-seat-cannon-dropped", "C*d4"),
+        // The Prisoner's own moves: no suffix, in the zone and on the last
+        // rank as elsewhere.
+        (
+            "legality.ogi-xiongqi-prisoner-enters-the-zone-unpromoted",
+            "d5-d6",
+        ),
+        (
+            "legality.ogi-xiongqi-prisoner-reaches-its-last-rank-unpromoted",
+            "d7-d8",
+        ),
+        (
+            "legality.ogi-xiongqi-prisoner-captures-as-it-steps",
+            "d4+e5/F",
+        ),
     ]
     .into_iter()
     .collect();
@@ -547,6 +683,18 @@ fn random_games_on_every_pairing() {
         soldier_declined > 0,
         "no xiongqi promotion was ever declined"
     );
+    // The Cannon's cycle between ōgi and xiongqi: turned, dropped as a
+    // Prisoner, returned, dropped as a Cannon.
+    let cycle = [
+        ("cannons turned", *TURNED.lock().unwrap()),
+        ("prisoners returned", *RETURNED.lock().unwrap()),
+        ("prisoner drops", *PRISONER_DROPS.lock().unwrap()),
+        ("cannon drops", *CANNON_DROPS.lock().unwrap()),
+    ];
+    eprintln!("the Cannon's cycle: {cycle:?}");
+    for (what, count) in cycle {
+        assert!(count > 0, "{what} never exercised");
+    }
     // En passant is rare in random play; the corpus covers it (the chess
     // ones, and the xiongqi Soldier's sideways capture of a Pawn).
     for effect in [

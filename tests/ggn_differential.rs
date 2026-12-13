@@ -73,15 +73,15 @@ impl Lcg {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Key {
     Board(Square, Square, Option<String>),
-    Drop(char, Square),
+    Drop(String, Square),
 }
 
-fn key(mv: &Move, variant: Variant) -> Key {
+fn key(mv: &Move) -> Key {
     match mv {
         Move::Board { from, to, actor } => {
             Key::Board(*from, *to, actor.as_ref().map(ToString::to_string))
         }
-        Move::Drop { piece, to } => Key::Drop(piece.letter_for(variant).unwrap(), *to),
+        Move::Drop { piece, to } => Key::Drop(piece.to_string(), *to),
     }
 }
 
@@ -166,15 +166,25 @@ fn ogi_actors(piece: Piece) -> Vec<Option<ActorName>> {
     actors
 }
 
-fn drop_name(letter: char) -> &'static str {
-    match letter {
-        'F' => "fu",
-        'L' => "lance",
-        'N' => "knight",
-        'S' => "silver",
-        'G' => "gold",
-        'B' => "bishop",
-        'R' => "rook",
+/// The name a drop gives the held token `piece`, read — without the engine —
+/// in the piece vocabulary of the variant of its style (*Kernel — Sanki*
+/// §I.4, condition 1): the holder's own for a bare token; the other player's
+/// for a derived one between two different variants.
+fn drop_name(piece: Piece, position: &Position) -> &'static str {
+    let holder = piece.side();
+    let mixed = position.variant_of(holder) != position.variant_of(holder.flip());
+    let foreign = piece.is_derived() && mixed;
+    let style = position.variant_of(if foreign { holder.flip() } else { holder });
+    match (style, foreign, piece.kind_letter()) {
+        (Variant::Ogi, false, 'F') => "fu",
+        (Variant::Ogi, false, 'L') => "lance",
+        (Variant::Ogi, false, 'N') => "knight",
+        (Variant::Ogi, false, 'S') => "silver",
+        (Variant::Ogi, false, 'G') => "gold",
+        (Variant::Ogi, false, 'B') => "bishop",
+        (Variant::Ogi, false, 'R') => "rook",
+        (Variant::Xiongqi, false, 'C') => "cannon",
+        (Variant::Xiongqi, true, 'F') => "prisoner",
         _ => "unknown",
     }
 }
@@ -243,7 +253,7 @@ fn ggn_candidates(docs: &[(Variant, GgnDocument)], position: &Position) -> Vec<M
         }
         for to in ggn::possible_drops(|v| doc_for(docs, v), piece, variants, piece_at) {
             out.push(Move::Drop {
-                piece: ActorName::parse(drop_name(piece.kind_letter())).unwrap(),
+                piece: ActorName::parse(drop_name(piece, position)).unwrap(),
                 to,
             });
         }
@@ -266,10 +276,13 @@ fn kernel_reason(reason: IllegalReason) -> bool {
 static STATS: std::sync::Mutex<[u64; 8]> = std::sync::Mutex::new([0; 8]);
 /// Faced (square, side) pairs met: the face must have been exercised.
 static FACED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Legal drops of a Prisoner and of a Cannon met: the drops of both players
+/// of the pairing ōgi–xiongqi must have been exercised.
+static PRISONER_DROPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static CANNON_DROPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn check_position(docs: &[(Variant, GgnDocument)], position: &Position, feen: &str) {
     let side = position.active_side();
-    let variant = position.active_variant();
     let variants = position.variants();
 
     // 1. Pseudo-legal layer.
@@ -289,12 +302,21 @@ fn check_position(docs: &[(Variant, GgnDocument)], position: &Position, feen: &s
             }
         }
     }
-    let legal: BTreeSet<Key> = legal_moves.iter().map(|m| key(m, variant)).collect();
+    for m in &legal_moves {
+        if let Move::Drop { piece, .. } = m {
+            match piece.as_str() {
+                "prisoner" => PRISONER_DROPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                "cannon" => CANNON_DROPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                _ => 0,
+            };
+        }
+    }
+    let legal: BTreeSet<Key> = legal_moves.iter().map(key).collect();
     let mut survivors: BTreeSet<Key> = BTreeSet::new();
     for mv in ggn_candidates(docs, position) {
         match engine::validate(position, &mv) {
             Ok(()) => {
-                survivors.insert(key(&mv, variant));
+                survivors.insert(key(&mv));
             }
             Err(reason) => {
                 let mut st = STATS.lock().unwrap();
@@ -396,6 +418,11 @@ fn ggn_matches_the_engine_on_random_play() {
     );
     let faced = FACED.load(std::sync::atomic::Ordering::Relaxed);
     assert!(faced > 10_000, "too few faced squares exercised: {faced}");
+    let prisoners = PRISONER_DROPS.load(std::sync::atomic::Ordering::Relaxed);
+    let cannons = CANNON_DROPS.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(prisoners > 1_000, "too few Prisoner drops: {prisoners}");
+    assert!(cannons > 1_000, "too few Cannon drops: {cannons}");
+    eprintln!("prisoner drops={prisoners} cannon drops={cannons}");
     eprintln!("positions={positions} faced={faced} stats(cands,check,uchifuzume,drop,other,attacked,castlings,enpassants)={:?}", *STATS.lock().unwrap());
 }
 
@@ -414,7 +441,7 @@ fn every_kind_of_every_variant_has_entries() {
             ],
             Variant::Xiongqi => &[
                 "C:K^", "C:-K^", "C:+K^", "C:E", "C:R", "C:B", "C:H", "C:C", "C:S", "C:+S", "c:k^",
-                "c:-k^", "c:+k^", "c:e", "c:r", "c:b", "c:h", "c:c", "c:s", "c:+s",
+                "c:-k^", "c:+k^", "c:e", "c:r", "c:b", "c:h", "c:c", "c:s", "c:+s", "c:F", "C:f",
             ],
         };
         for key in expected {
@@ -436,14 +463,21 @@ fn every_kind_of_every_variant_has_entries() {
     }
     // Xiongqi: the King plain, in check and giving the check of the face,
     // the Soldier before and past its river, and five pieces, for two sides
-    // — and nothing else: no General, no Knight, no state on any other
-    // piece, and no `-` on the Soldier.
+    // — and, under a derived key, the Prisoner the other camp holds; and
+    // nothing else: no General, no Knight, no state on any other piece, no
+    // `-` on the Soldier, no Fu of its own and no Prisoner under a state.
     let xiongqi = ggn::document(Variant::Xiongqi);
-    assert_eq!(xiongqi.len(), 2 * (3 + 2 + 5));
+    assert_eq!(xiongqi.len(), 2 * (3 + 2 + 5 + 1));
     for gone in [
-        "C:G^", "C:N", "C:+R", "C:-R", "C:+E", "C:+C", "C:-S", "c:g^", "c:-s", "c:+h",
+        "C:G^", "C:N", "C:+R", "C:-R", "C:+E", "C:+C", "C:-S", "c:g^", "c:-s", "c:+h", "C:F",
+        "c:f", "c:+F", "C:+f", "c:-F",
     ] {
         assert!(!xiongqi.contains_key(gone), "{gone}");
+    }
+    // In hand: the Cannon, and the Prisoner.
+    for (key, sources) in &xiongqi {
+        let held = matches!(key.as_str(), "C:C" | "c:c" | "c:F" | "C:f");
+        assert_eq!(sources.contains_key("*"), held, "{key}");
     }
 }
 
@@ -625,8 +659,10 @@ fn disguise_field(
 /// produces included:
 ///
 /// - a token bearing the derivation marker — a piece of the other style
-///   between two different variants, where no table lists one for these
-///   pairings yet; the piece it spells between two variants of one style;
+///   between two different variants, which no table lists but the xiongqi
+///   one, for the one letter `F`: the Prisoner, sown here in a chess camp
+///   too, where no rule puts it; the piece it spells between two variants of
+///   one style;
 /// - a letter outside its camp's vocabulary;
 /// - a letter of the vocabulary under markers no rule produces on that piece
 ///   (`+Q`, `N^`, a royal without its `^`);

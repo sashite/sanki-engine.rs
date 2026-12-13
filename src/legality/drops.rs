@@ -1,6 +1,11 @@
-//! **Structural** drop legality — specific to **ōgi** (neither chess nor xiongqi
-//! has a droppable hand; in cross-variant play, only the ōgi player drops, and
-//! always ōgi pieces).
+//! **Structural** drop legality.
+//!
+//! Chess drops nothing. An **ōgi** player drops the pieces it holds in its own
+//! case — against another ōgi player every piece of the army but the King,
+//! against chess and xiongqi the Fu its captures become, and, against xiongqi,
+//! the **Prisoner** (`F'`), the Cannon it has taken. A **xiongqi** player
+//! drops one piece, and against ōgi alone: the **Cannon** it takes back from a
+//! Prisoner (`interactions-ogi-xiongqi.md`; *Kernel — Sanki* §I.5, §I.6).
 //!
 //! Every drop requires an **empty destination square** (a drop does not
 //! capture), and no piece is dropped where it would have **no move left**: a
@@ -8,7 +13,8 @@
 //! last two. Two more restrictions target the **Fu** alone:
 //!
 //! 1. **Nifu (二歩)** — no second **unpromoted** Fu on a file where the player
-//!    already has an unpromoted Fu (a Tokin `+F` does not count).
+//!    already has an unpromoted Fu (a Tokin `+F` does not count, and neither
+//!    does a Prisoner).
 //! 2. **Uchifuzume (打ち歩詰め)** — dropping a Fu to deliver mate is forbidden.
 //!
 //! This module covers the empty square, the no-future-move rule and **nifu**.
@@ -17,13 +23,16 @@
 //! kernel ([`crate::terminal::uchifuzume`]). A drop's self-check is covered by
 //! [`crate::legality::self_check`]. The Silver, the Gold General, the Bishop
 //! and the Rook have no restriction beyond the empty square: they always have
-//! a move.
+//! a move. Neither have the Prisoner and the Cannon, which are of the xiongqi
+//! style: the rules written for the Fu do not concern them, and either may
+//! give check or checkmate as it lands.
 //!
 //! **Hand availability** (the piece is indeed in the player's hand) is the
 //! kernel's concern, which reads `Position`'s hand; this module judges the
-//! held token ([`is_droppable`]) and its placement on the board, via a
-//! `piece_at` closure.
+//! held token ([`is_droppable`]), names it ([`drop_name`]) and judges its
+//! placement on the board, via a `piece_at` closure.
 
+use crate::domain::actor::ActorName;
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
@@ -32,43 +41,72 @@ use crate::legality::promotion::must_promote;
 use crate::movement::kind::Kind;
 use core::fmt;
 
-/// Whether the held token `piece` is one its variant's table lists **in the
-/// hand** — one that has entries from the source `*`:
+/// Whether the held token `piece` is one the table of the variant of its
+/// style lists **in the hand** — one that has entries from the source `*`:
 ///
-/// - a piece the pairing knows ([`Kind::of_piece`]) — not a letter outside
-///   the vocabulary, not a foreign token no table lists;
 /// - in its plain form — a hand holds plain tokens only: no state, no
 ///   terminal marker;
-/// - of a variant that drops, and of a piece that variant drops: ōgi alone,
-///   with every piece of its army but the King — the pieces its drop
-///   vocabulary names
-///   ([`ActorName::for_letter`](crate::domain::actor::ActorName::for_letter)).
+/// - of a piece its variant drops — the pieces the drop vocabulary names
+///   ([`ActorName::for_held`]; the manifest's `variants.<v>.drops.letters`):
+///   every ōgi piece but the King; the xiongqi Cannon; and the Prisoner, the
+///   piece of the xiongqi style another camp holds. A letter outside the
+///   vocabulary of the token's style is none of them, nor a derived token
+///   no table lists.
 ///
-/// Whose hand holds it, and whether that player drops at all, is the caller's
-/// concern.
+/// Whose hand holds it is the caller's concern: a token is droppable by a
+/// side if and only if, listed here, it is in that side's case (*Kernel —
+/// Sanki* §I.6).
 #[inline]
 #[must_use]
 pub fn is_droppable(piece: Piece, variants: VariantAssignment) -> bool {
-    let plain = !piece.is_enhanced() && !piece.is_diminished() && !piece.is_royal();
-    plain
-        && variants.variant_of_piece(piece) == Variant::Ogi
-        && matches!(
-            Kind::of_piece(piece, variants),
-            Some(
-                Kind::FootSoldier
-                    | Kind::Lance
-                    | Kind::OgiKnight
-                    | Kind::Silver
-                    | Kind::Gold
-                    | Kind::Bishop
-                    | Kind::Rook
-            )
+    is_plain(piece)
+        && ActorName::is_held(
+            variants.variant_of_piece(piece),
+            piece.kind_letter(),
+            variants.is_foreign(piece),
+        )
+}
+
+/// A token as a hand holds it: plain — no state, no terminal marker.
+#[inline]
+fn is_plain(piece: Piece) -> bool {
+    !piece.is_enhanced() && !piece.is_diminished() && !piece.is_royal()
+}
+
+/// The name a drop gives the held token `piece` — read in the piece
+/// vocabulary of the variant of its style (*Kernel — Sanki* §I.4, condition
+/// 1): `fu` for an ōgi player's `F`, `prisoner` for its `F'`, `cannon` for a
+/// xiongqi player's `C` — or `None` when the token is not one the hand lists
+/// ([`is_droppable`]).
+#[must_use]
+pub fn drop_name(piece: Piece, variants: VariantAssignment) -> Option<ActorName> {
+    if !is_plain(piece) {
+        return None;
+    }
+    ActorName::for_held(
+        variants.variant_of_piece(piece),
+        piece.kind_letter(),
+        variants.is_foreign(piece),
+    )
+}
+
+/// Whether `name` is the name a drop gives the held token `piece` — whether
+/// [`drop_name`] answers it.
+#[inline]
+#[must_use]
+pub fn is_named(piece: Piece, name: &ActorName, variants: VariantAssignment) -> bool {
+    is_plain(piece)
+        && name.names_held(
+            variants.variant_of_piece(piece),
+            piece.kind_letter(),
+            variants.is_foreign(piece),
         )
 }
 
 /// Checks the structural legality of dropping `piece` on `to`: an empty
 /// square, a square the piece can move from, and — for a Fu — nifu. The
-/// pieces are read by what the pairing `variants` says they are.
+/// pieces are read by what the pairing `variants` says they are: a Prisoner
+/// is no Fu, as the piece dropped or as a piece already on the file.
 ///
 /// **Does not cover uchifuzume** (cf. module header) nor self-check.
 ///
@@ -93,7 +131,8 @@ pub fn drop_is_legal(
         return Err(DropError::NoFutureMove);
     }
 
-    // Nifu: the Fu alone.
+    // Nifu: the Fu alone — the one foot-soldier a hand lists; a Prisoner,
+    // which shares its letter, is no foot-soldier.
     if kind == Some(Kind::FootSoldier) && has_unpromoted_fu(side, to.file(), variants, &piece_at) {
         return Err(DropError::Nifu);
     }
@@ -153,7 +192,8 @@ mod tests {
         clippy::indexing_slicing
     )]
 
-    use super::{drop_is_legal, is_droppable, DropError};
+    use super::{drop_is_legal, drop_name, is_droppable, is_named, DropError};
+    use crate::domain::actor::ActorName;
     use crate::domain::piece::Piece;
     use crate::domain::square::Square;
     use crate::domain::variant::{Variant, VariantAssignment};
@@ -310,6 +350,143 @@ mod tests {
         assert_eq!(drop_is_legal(piece("F"), sq("e5"), mixed, &b), Ok(()));
     }
 
+    const JC: VariantAssignment = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+    const CJ: VariantAssignment = VariantAssignment::new(Variant::Xiongqi, Variant::Ogi);
+
+    #[test]
+    fn the_prisoner_is_no_fu_for_nifu_nor_for_the_last_rank() {
+        // `interactions-ogi-xiongqi.md` § The Prisoner. As the piece
+        // dropped: on a file where its side has a Fu, and on its last rank.
+        let b = board(&[("e3", "F")]);
+        assert_eq!(drop_is_legal(piece("F'"), sq("e5"), JC, &b), Ok(()));
+        assert_eq!(
+            drop_is_legal(piece("F"), sq("e5"), JC, &b),
+            Err(DropError::Nifu)
+        );
+        assert_eq!(drop_is_legal(piece("F'"), sq("e8"), JC, empty), Ok(()));
+        assert_eq!(
+            drop_is_legal(piece("F"), sq("e8"), JC, empty),
+            Err(DropError::NoFutureMove)
+        );
+        assert_eq!(drop_is_legal(piece("f'"), sq("e1"), CJ, empty), Ok(()));
+        assert_eq!(
+            drop_is_legal(piece("f"), sq("e1"), CJ, empty),
+            Err(DropError::NoFutureMove)
+        );
+        // As a piece already on the file: a Fu drops beside it, and a
+        // second Prisoner.
+        let b = board(&[("e3", "F'")]);
+        assert_eq!(drop_is_legal(piece("F"), sq("e5"), JC, &b), Ok(()));
+        assert_eq!(drop_is_legal(piece("F'"), sq("e5"), JC, &b), Ok(()));
+        // It does not capture as it lands.
+        let b = board(&[("e5", "s")]);
+        assert_eq!(
+            drop_is_legal(piece("F'"), sq("e5"), JC, &b),
+            Err(DropError::OccupiedDestination)
+        );
+    }
+
+    #[test]
+    fn the_three_readings_of_a_held_token_agree() {
+        // `is_droppable`, `drop_name` and `is_named`, on every token a camp
+        // can spell, in the nine pairings: a token is droppable exactly when
+        // a drop names it, and it is named by that name alone.
+        let variants = [Variant::Chess, Variant::Ogi, Variant::Xiongqi];
+        let names: Vec<ActorName> = [
+            "fu", "lance", "knight", "silver", "gold", "bishop", "rook", "cannon", "prisoner",
+            "tokin", "chariot", "soldier", "queen", "king",
+        ]
+        .iter()
+        .map(|s| ActorName::parse(s).expect("a name"))
+        .collect();
+        let mut droppable = 0;
+        for first in variants {
+            for second in variants {
+                let pairing = VariantAssignment::new(first, second);
+                for letter in ('A'..='Z').chain('a'..='z') {
+                    for state in ["", "+", "-"] {
+                        for suffix in ["", "^", "'", "^'"] {
+                            let p = piece(&format!("{state}{letter}{suffix}"));
+                            let named = drop_name(p, pairing);
+                            assert_eq!(is_droppable(p, pairing), named.is_some(), "{p}");
+                            for name in &names {
+                                assert_eq!(
+                                    is_named(p, name, pairing),
+                                    named.as_ref() == Some(name),
+                                    "{p} {name} {first:?}/{second:?}"
+                                );
+                            }
+                            droppable += usize::from(named.is_some());
+                        }
+                    }
+                }
+            }
+        }
+        // Between two ōgi players, its seven pieces in each case, with or
+        // without the marker that selects nothing there (28); an ōgi camp
+        // against another variant, seven (4 × 7); the Cannon of each xiongqi
+        // camp (1 a camp in a mixed pairing, 4 between two xiongqi players,
+        // marker or not); the Prisoner of each camp that faces xiongqi (4).
+        assert_eq!(droppable, 28 + 28 + (4 + 4) + 4);
+    }
+
+    #[test]
+    fn the_cannon_is_dropped_on_any_empty_square() {
+        for square in ["a1", "e8", "h1", "d5", "a8"] {
+            assert_eq!(
+                drop_is_legal(piece("c"), sq(square), JC, empty),
+                Ok(()),
+                "{square}"
+            );
+            assert_eq!(
+                drop_is_legal(piece("C"), sq(square), CJ, empty),
+                Ok(()),
+                "{square}"
+            );
+        }
+        let b = board(&[("e5", "F")]);
+        assert_eq!(
+            drop_is_legal(piece("c"), sq("e5"), JC, &b),
+            Err(DropError::OccupiedDestination)
+        );
+    }
+
+    #[test]
+    fn a_drop_is_named_in_the_vocabulary_of_the_tokens_style() {
+        let name = |s: &str| Some(ActorName::parse(s).expect("a name"));
+        // Ōgi first, xiongqi second.
+        assert_eq!(drop_name(piece("F"), JC), name("fu"));
+        assert_eq!(drop_name(piece("F'"), JC), name("prisoner"));
+        assert_eq!(drop_name(piece("c"), JC), name("cannon"));
+        assert_eq!(drop_name(piece("R"), JC), name("rook"));
+        // The cases swap with the seats.
+        assert_eq!(drop_name(piece("f"), CJ), name("fu"));
+        assert_eq!(drop_name(piece("f'"), CJ), name("prisoner"));
+        assert_eq!(drop_name(piece("C"), CJ), name("cannon"));
+        // No other xiongqi piece is in hand; no Prisoner in the xiongqi
+        // camp; no Cannon of the ōgi camp; no token under a state.
+        for token in [
+            "s", "r", "h", "b", "e", "k^", "f'", "c'", "C", "C'", "+F'", "-F'", "+c",
+        ] {
+            assert_eq!(drop_name(piece(token), JC), None, "{token}");
+            assert!(!is_droppable(piece(token), JC), "{token}");
+        }
+        for token in ["F", "F'", "c", "R", "S", "L", "N", "G", "B"] {
+            assert!(is_droppable(piece(token), JC), "{token}");
+        }
+        // Chess names no piece in hand, whoever faces it; and the Cannon is
+        // listed in the hand of its own table against any opponent — it is
+        // the capture rules that never put one there in its holder's case.
+        let cw = VariantAssignment::new(Variant::Xiongqi, Variant::Chess);
+        assert_eq!(drop_name(piece("C"), cw), name("cannon"));
+        for token in ["q", "r", "p", "n", "b"] {
+            assert_eq!(drop_name(piece(token), cw), None, "{token}");
+        }
+        // Between two ōgi players the marker selects nothing: `F'` is the
+        // Fu it spells.
+        assert_eq!(drop_name(piece("F'"), OGI), name("fu"));
+    }
+
     #[test]
     fn a_held_token_is_droppable_exactly_where_its_document_lists_the_hand() {
         // Every token a camp can spell — 26 letters, three states, with and
@@ -332,6 +509,53 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_derived_held_token_is_droppable_exactly_where_the_other_document_lists_the_hand() {
+        // Between two different variants, a derived token is read in the
+        // document of the other side's variant, under its derived QPI.
+        let variants = [Variant::Chess, Variant::Ogi, Variant::Xiongqi];
+        let docs = variants.map(|variant| (variant, crate::ggn::document(variant)));
+        let mut listed_in_hand = Vec::new();
+        for first in variants {
+            for second in variants {
+                if first == second {
+                    continue;
+                }
+                let pairing = VariantAssignment::new(first, second);
+                for letter in ('A'..='Z').chain('a'..='z') {
+                    for state in ["", "+", "-"] {
+                        for terminal in ["", "^"] {
+                            let token = format!("{state}{letter}{terminal}'");
+                            let p = piece(&token);
+                            let key = crate::ggn::qpi_in(p, pairing);
+                            let style = pairing.variant_of_piece(p);
+                            let listed = docs
+                                .iter()
+                                .find(|(variant, _)| *variant == style)
+                                .and_then(|(_, doc)| doc.get(&key))
+                                .is_some_and(|sources| sources.contains_key("*"));
+                            assert_eq!(
+                                is_droppable(p, pairing),
+                                listed,
+                                "{first:?}/{second:?} {token}"
+                            );
+                            if listed {
+                                listed_in_hand.push((first, second, token.clone()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // The Prisoner, in the camp that faces xiongqi, and nothing else.
+        assert_eq!(listed_in_hand.len(), 4);
+        assert!(listed_in_hand
+            .iter()
+            .all(|(first, second, token)| token.eq_ignore_ascii_case("f'")
+                && (token == "F'") == (*second == Variant::Xiongqi)
+                && (token == "f'") == (*first == Variant::Xiongqi)));
     }
 
     #[test]
@@ -361,7 +585,7 @@ mod tests {
         // Between two variants of one style the derivation marker is silent.
         assert!(is_droppable(piece("F'"), ogi));
         // Between two different variants it makes a piece of the other
-        // style, which no table lists yet.
+        // style, and the chess table lists none.
         let mixed = VariantAssignment::new(Variant::Ogi, Variant::Chess);
         assert!(is_droppable(piece("F"), mixed));
         assert!(!is_droppable(piece("F'"), mixed));

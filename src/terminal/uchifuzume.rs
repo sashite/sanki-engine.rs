@@ -2,7 +2,11 @@
 //!
 //! Giving **check** with a Fu drop is allowed; only **checkmate** is forbidden,
 //! and only for an **unpromoted Fu** (`F`/`f`), the only Fu token that can be in
-//! hand. The rule applies to both royals.
+//! hand. The rule applies to both royals. It concerns no other piece: not the
+//! **Prisoner** (`F'`) an ōgi player drops against xiongqi, which shares the
+//! Fu's letter and is a piece of the xiongqi style, nor the **Cannon** a
+//! xiongqi player drops — either may deliver checkmate as it lands (*Kernel —
+//! Sanki* §I.5).
 //!
 //! It is the last legality rule, long deferred because it presupposes checkmate
 //! detection. It composes here on top of the layer already built: it simulates the
@@ -18,14 +22,18 @@
 //! ## Single-square property (the fast gate)
 //!
 //! A drop adds a piece to the board: it can **block** existing attack lines but
-//! can never **discover** a new one. On a coherent position — the dropper is to
-//! move, so the opponent is *not* in check before the drop — a post-drop check
-//! on the opponent can therefore only come from the dropped Fu itself, whose
-//! sole attack is the square directly in front of it. An uchifuzume is thus
-//! only possible when the opponent's **royal stands exactly one square forward
-//! of `to`** (from the dropper's perspective): at most **one** square per
-//! position can ever be an uchifuzume drop. [`is_uchifuzume`] encodes this as
-//! its first test, which makes probing every candidate drop essentially free.
+//! can never **discover** a new one — nor *make* one for the dropper: the only
+//! piece that attacks over another, the Cannon, is never an ōgi player's (the
+//! Cannon it takes is a Prisoner in its camp, which steps as a Silver
+//! General), and only an ōgi player drops a Fu. On a coherent position — the
+//! dropper is to move, so the opponent is *not* in check before the drop — a
+//! post-drop check on the opponent can therefore only come from the dropped
+//! Fu itself, whose sole attack is the square directly in front of it. An
+//! uchifuzume is thus only possible when the opponent's **royal stands
+//! exactly one square forward of `to`** (from the dropper's perspective): at
+//! most **one** square per position can ever be an uchifuzume drop.
+//! [`is_uchifuzume`] encodes this as its first test, which makes probing
+//! every candidate drop essentially free.
 //!
 //! ## Inner mate test and termination
 //!
@@ -36,7 +44,9 @@
 //! opponent, checked by the dropped Fu from the **adjacent** square, cannot
 //! parry by interposition, so no *drop* of theirs can be an escape; their
 //! escape set contains only royal moves and captures, on which the two
-//! legality readings coincide.
+//! legality readings coincide. That holds against a xiongqi player too, who
+//! may hold a Cannon to drop: a drop neither captures the Fu nor moves the
+//! King, and there is no square between the two to put it on.
 
 use crate::domain::piece::Piece;
 use crate::domain::square::Square;
@@ -250,6 +260,34 @@ mod tests {
         let b = board(&[("h8", "k^"), ("g6", "G"), ("f6", "N")]);
         assert!(!is_uchifuzume(piece("R"), sq("h7"), OGI, &b, &[]));
         assert!(!is_uchifuzume(piece("N"), sq("e6"), OGI, &b, &[]));
+    }
+
+    #[test]
+    fn a_prisoner_drop_is_never_uchifuzume() {
+        // The same mating configuration against a xiongqi King: the Fu's
+        // drop on h7 is uchifuzume, the Prisoner's is a checkmate the rule
+        // does not concern — it is written `F'`, and is no Fu.
+        let variants = VariantAssignment {
+            first: Variant::Ogi,
+            second: Variant::Xiongqi,
+        };
+        let b = board(&[("h8", "k^"), ("g6", "G"), ("f6", "N")]);
+        assert!(is_uchifuzume(piece("F"), sq("h7"), variants, &b, &[]));
+        assert!(!is_uchifuzume(piece("F'"), sq("h7"), variants, &b, &[]));
+        assert!(!is_uchifuzume(piece("F'"), sq("g7"), variants, &b, &[]));
+        // The Cannon the mated player holds is no escape from the Fu beside
+        // its King: the drop is uchifuzume all the same.
+        assert!(is_uchifuzume(
+            piece("F"),
+            sq("h7"),
+            variants,
+            &b,
+            &[piece("c")]
+        ));
+        // And a Cannon's drop is never one, whatever it mates: the ōgi King
+        // a1 behind its Fu a2, the b-file held by a Chariot.
+        let b = board(&[("a1", "K^"), ("a2", "F"), ("b8", "r"), ("h8", "k^")]);
+        assert!(!is_uchifuzume(piece("c"), sq("a5"), variants, &b, &[]));
     }
 
     #[test]

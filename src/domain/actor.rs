@@ -15,18 +15,27 @@
 //!   (`frontend-logic.md` § Promotion): tokin, promotedlance, promotedknight,
 //!   promotedsilver, freegold, horse, dragon;
 //! - **xiongqi** — promotion targets: chariot, horse, bear, empress (the
-//!   Soldier never becomes a Cannon).
+//!   Soldier never becomes a Cannon); and drop pieces, against ōgi
+//!   (`interactions-ogi-xiongqi.md`): cannon — the Cannon a xiongqi player
+//!   takes back and drops —, and prisoner — the piece of the xiongqi style
+//!   an ōgi player holds and drops, written `F'`.
 //!
 //! The tables return the **base letter** (uppercase); case, which encodes the
 //! side, is applied by the caller (`legality`/`apply`) according to the player
 //! to move. A name outside the variant's vocabulary yields `None`, which makes
 //! the move illegal in its context.
 //!
-//! Two tables, because ōgi names two things chess and xiongqi do not tell
-//! apart: [`ActorName::letter_for`] names a piece by its **letter** (a chess or
-//! xiongqi promotion target, an ōgi piece in hand); and
+//! Three tables, one per thing an actor names. [`ActorName::letter_for`]
+//! names a **promotion target** by its letter (chess, xiongqi);
 //! [`ActorName::promoted_letter_for`] names the **promoted form** of a letter,
-//! which ōgi writes as the same letter under the state `+`.
+//! which ōgi writes as the same letter under the state `+`; and
+//! [`ActorName::held_letter_for`] names a piece **in hand** — read in the
+//! vocabulary of the variant of the token's *style* (*Kernel — Sanki* §I.4,
+//! condition 1), native or derived, so that `fu` and `prisoner` tell an ōgi
+//! player's `F` from its `F'`, and so that `cannon`, which a xiongqi player
+//! drops, is no target of the Soldier's promotion. (For ōgi, which has no
+//! promotion target of another letter, `letter_for` and `for_letter` answer
+//! as the table of the pieces in hand does: they are the same seven names.)
 
 use crate::domain::variant::Variant;
 
@@ -69,8 +78,9 @@ impl ActorName {
 
     /// The name that designates the piece of base letter `letter` (uppercase)
     /// in `variant` — the inverse of [`letter_for`](Self::letter_for) — or
-    /// `None` if the letter is not one the variant's actor vocabulary names
-    /// (a promotion target in chess and xiongqi, a piece in hand in ōgi).
+    /// `None` if the letter is not one the variant's actor vocabulary names:
+    /// a promotion target in chess and xiongqi; in ōgi, a piece in hand, as
+    /// [`for_held`](Self::for_held) names it.
     #[must_use]
     pub fn for_letter(variant: Variant, letter: char) -> Option<Self> {
         let name = match variant {
@@ -81,16 +91,8 @@ impl ActorName {
                 'N' => "knight",
                 _ => return None,
             },
-            Variant::Ogi => match letter {
-                'F' => "fu",
-                'L' => "lance",
-                'N' => "knight",
-                'S' => "silver",
-                'G' => "gold",
-                'B' => "bishop",
-                'R' => "rook",
-                _ => return None,
-            },
+            // One table for the ōgi pieces in hand: that of `for_held`.
+            Variant::Ogi => return Self::for_held(variant, letter, false),
             Variant::Xiongqi => match letter {
                 'R' => "chariot",
                 'H' => "horse",
@@ -103,7 +105,11 @@ impl ActorName {
     }
 
     /// The base letter of the piece designated by this name in `variant`, or
-    /// `None` if the name is not part of that variant's vocabulary.
+    /// `None` if the name is not part of that variant's vocabulary: a
+    /// promotion target in chess and xiongqi; in ōgi, a piece in hand, as
+    /// [`held_letter_for`](Self::held_letter_for) reads it. (The pieces a
+    /// xiongqi hand lists — `cannon`, `prisoner` — are no promotion targets,
+    /// and are read by `held_letter_for` alone.)
     ///
     /// Matching is variant-first (exhaustive over the enum: adding a variant
     /// would force this table to be completed), then name.
@@ -117,16 +123,8 @@ impl ActorName {
                 "knight" => Some('N'),
                 _ => None,
             },
-            Variant::Ogi => match self.0.as_str() {
-                "fu" => Some('F'),
-                "lance" => Some('L'),
-                "knight" => Some('N'),
-                "silver" => Some('S'),
-                "gold" => Some('G'),
-                "bishop" => Some('B'),
-                "rook" => Some('R'),
-                _ => None,
-            },
+            // One table for the ōgi pieces in hand: that of `held_letter_for`.
+            Variant::Ogi => self.held_letter_for(variant, false),
             Variant::Xiongqi => match self.0.as_str() {
                 "chariot" => Some('R'),
                 "horse" => Some('H'),
@@ -135,6 +133,46 @@ impl ActorName {
                 _ => None,
             },
         }
+    }
+
+    /// The name of the piece **in hand** of base letter `letter` (uppercase)
+    /// in the vocabulary of `variant` — the variant of the token's style —,
+    /// `foreign` telling a derived token, one of that style held by the
+    /// other camp, from a native one; or `None` if the variant's table lists
+    /// no such token in the hand (the manifest's `variants.<v>.drops.letters`).
+    ///
+    /// Ōgi drops every piece of its army but the King; xiongqi drops its
+    /// Cannon, and its table lists one derived piece, the Prisoner (`F'`),
+    /// which the camp that holds it drops. Chess drops nothing.
+    #[must_use]
+    pub fn for_held(variant: Variant, letter: char, foreign: bool) -> Option<Self> {
+        held_name(variant, letter, foreign).map(|name| Self(name.to_owned()))
+    }
+
+    /// Whether a table lists **in hand** the piece of base letter `letter`
+    /// (uppercase) of `variant`, native or `foreign` — whether
+    /// [`for_held`](Self::for_held) names it.
+    #[inline]
+    #[must_use]
+    pub const fn is_held(variant: Variant, letter: char, foreign: bool) -> bool {
+        held_name(variant, letter, foreign).is_some()
+    }
+
+    /// Whether this name is the one [`for_held`](Self::for_held) gives the
+    /// piece in hand of base letter `letter` of `variant`, native or
+    /// `foreign`.
+    #[inline]
+    #[must_use]
+    pub fn names_held(&self, variant: Variant, letter: char, foreign: bool) -> bool {
+        held_name(variant, letter, foreign) == Some(self.0.as_str())
+    }
+
+    /// The base letter of the piece **in hand** this name designates in the
+    /// vocabulary of `variant`, native or `foreign` — the inverse of
+    /// [`for_held`](Self::for_held) — or `None` if it names none.
+    #[must_use]
+    pub fn held_letter_for(&self, variant: Variant, foreign: bool) -> Option<char> {
+        ('A'..='Z').find(|&letter| self.names_held(variant, letter, foreign))
     }
 
     /// The name of the **promoted form** of the piece of base letter `letter`
@@ -173,6 +211,26 @@ impl ActorName {
             (Variant::Ogi, "dragon") => Some('R'),
             _ => None,
         }
+    }
+}
+
+/// The vocabulary of the pieces in hand: the name of the piece of base letter
+/// `letter` (uppercase) of `variant`, native or `foreign` (a piece of that
+/// style held by the other camp). The one table of these names: every reader
+/// — [`ActorName::for_held`], `is_held`, `names_held`, `held_letter_for`, and,
+/// for ōgi, `for_letter` and `letter_for` — goes by it.
+const fn held_name(variant: Variant, letter: char, foreign: bool) -> Option<&'static str> {
+    match (variant, foreign, letter) {
+        (Variant::Ogi, false, 'F') => Some("fu"),
+        (Variant::Ogi, false, 'L') => Some("lance"),
+        (Variant::Ogi, false, 'N') => Some("knight"),
+        (Variant::Ogi, false, 'S') => Some("silver"),
+        (Variant::Ogi, false, 'G') => Some("gold"),
+        (Variant::Ogi, false, 'B') => Some("bishop"),
+        (Variant::Ogi, false, 'R') => Some("rook"),
+        (Variant::Xiongqi, false, 'C') => Some("cannon"),
+        (Variant::Xiongqi, true, 'F') => Some("prisoner"),
+        _ => None,
     }
 }
 
@@ -340,6 +398,98 @@ mod tests {
         assert_eq!(name("horse").letter_for(Variant::Ogi), None);
         assert_eq!(name("horse").promoted_letter_for(Variant::Ogi), Some('B'));
         assert_eq!(name("horse").promoted_letter_for(Variant::Xiongqi), None);
+    }
+
+    #[test]
+    fn table_of_the_pieces_in_hand() {
+        // Ōgi: the seven pieces it drops, which `for_letter` names from the
+        // same table — letter for letter, the King and every other letter
+        // left out.
+        for letter in 'A'..='Z' {
+            let held = ActorName::for_held(Variant::Ogi, letter, false);
+            assert_eq!(
+                held,
+                ActorName::for_letter(Variant::Ogi, letter),
+                "{letter}"
+            );
+            assert_eq!(
+                held.is_some(),
+                ['F', 'L', 'N', 'S', 'G', 'B', 'R'].contains(&letter),
+                "{letter}"
+            );
+            assert_eq!(ActorName::for_held(Variant::Ogi, letter, true), None);
+        }
+        // The three readings of the table agree, on every variant, letter
+        // and side of the derivation.
+        for variant in [Variant::Chess, Variant::Ogi, Variant::Xiongqi] {
+            for foreign in [false, true] {
+                for letter in 'A'..='Z' {
+                    let held = ActorName::for_held(variant, letter, foreign);
+                    assert_eq!(ActorName::is_held(variant, letter, foreign), held.is_some());
+                    if let Some(held) = held {
+                        assert!(held.names_held(variant, letter, foreign));
+                        assert!(!held.names_held(variant, letter, !foreign));
+                        assert_eq!(held.held_letter_for(variant, foreign), Some(letter));
+                    }
+                    assert!(!name("unicorn").names_held(variant, letter, foreign));
+                }
+            }
+        }
+        // Xiongqi: its Cannon, native; the Prisoner, derived.
+        assert_eq!(
+            ActorName::for_held(Variant::Xiongqi, 'C', false),
+            Some(name("cannon"))
+        );
+        assert_eq!(
+            ActorName::for_held(Variant::Xiongqi, 'F', true),
+            Some(name("prisoner"))
+        );
+        assert_eq!(
+            name("cannon").held_letter_for(Variant::Xiongqi, false),
+            Some('C')
+        );
+        assert_eq!(
+            name("prisoner").held_letter_for(Variant::Xiongqi, true),
+            Some('F')
+        );
+        // Each on its own side of the derivation: no native `F`, no derived
+        // `C`; and no other xiongqi piece is ever dropped.
+        assert_eq!(ActorName::for_held(Variant::Xiongqi, 'F', false), None);
+        assert_eq!(ActorName::for_held(Variant::Xiongqi, 'C', true), None);
+        assert_eq!(
+            name("prisoner").held_letter_for(Variant::Xiongqi, false),
+            None
+        );
+        assert_eq!(name("cannon").held_letter_for(Variant::Xiongqi, true), None);
+        for letter in ['K', 'E', 'R', 'B', 'H', 'S'] {
+            for foreign in [false, true] {
+                assert_eq!(ActorName::for_held(Variant::Xiongqi, letter, foreign), None);
+            }
+        }
+        // The two tables of xiongqi do not meet: a promotion target is no
+        // piece in hand, and a piece in hand no promotion target.
+        for target in ["chariot", "horse", "bear", "empress"] {
+            for foreign in [false, true] {
+                assert_eq!(
+                    name(target).held_letter_for(Variant::Xiongqi, foreign),
+                    None
+                );
+            }
+        }
+        assert_eq!(name("cannon").letter_for(Variant::Xiongqi), None);
+        assert_eq!(name("prisoner").letter_for(Variant::Xiongqi), None);
+        // The Prisoner is no ōgi piece: `fu` names the Fu, `prisoner` nothing
+        // of the ōgi vocabulary — and no derived ōgi piece exists.
+        assert_eq!(name("prisoner").held_letter_for(Variant::Ogi, false), None);
+        assert_eq!(name("fu").held_letter_for(Variant::Ogi, true), None);
+        assert_eq!(name("fu").held_letter_for(Variant::Xiongqi, true), None);
+        // Chess drops nothing.
+        for letter in 'A'..='Z' {
+            for foreign in [false, true] {
+                assert_eq!(ActorName::for_held(Variant::Chess, letter, foreign), None);
+            }
+        }
+        assert_eq!(name("queen").held_letter_for(Variant::Chess, false), None);
     }
 
     #[test]

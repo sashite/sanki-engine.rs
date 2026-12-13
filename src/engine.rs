@@ -37,7 +37,7 @@ use crate::domain::side::Side;
 use crate::domain::square::Square;
 use crate::domain::variant::{Variant, VariantAssignment};
 use crate::legality::check::in_check;
-use crate::legality::drops::is_droppable;
+use crate::legality::drops::drop_name;
 use crate::legality::promotion::in_zone;
 use crate::legality::resolve::resolve;
 use crate::movement::generate::piece_destinations;
@@ -198,7 +198,9 @@ pub fn status(position: &Position) -> Verdict {
 ///
 /// Candidate moves are enumerated — pseudo-legal destinations of each own piece,
 /// the king's castling targets, a foot soldier's neighbours (covering en
-/// passant, whose landing square is always adjacent), and every hand drop in ōgi
+/// passant, whose landing square is always adjacent), and every drop of a
+/// piece held in the mover's own case — an ōgi player's pieces, the Prisoner
+/// among them, and the Cannon a xiongqi player has taken back
 /// — then filtered through [`validate`], so the result contains only fully legal
 /// moves; in particular a mating Fu drop (uchifuzume) is excluded. Promotions
 /// are expanded: per target in chess (the actor names the piece); in xiongqi,
@@ -210,7 +212,6 @@ pub fn status(position: &Position) -> Verdict {
 #[must_use]
 pub fn legal_moves(position: &Position) -> Vec<Move> {
     let side = position.active_side();
-    let variant = position.active_variant();
     let variants = position.variants();
     let mut moves = Vec::new();
 
@@ -236,33 +237,33 @@ pub fn legal_moves(position: &Position) -> Vec<Move> {
         }
     }
 
-    if variant == Variant::Ogi {
-        // A drop is named by its piece, not by the held token: two droppable
-        // tokens of one letter (`F` and `F'`, between two ōgi players) are one
-        // drop, listed once.
-        let mut named: Vec<ActorName> = Vec::new();
-        for (piece, count) in position.hand(side) {
-            if count == 0 || !is_droppable(piece, variants) {
+    // Drops: the tokens the mover holds in its own case that a table lists
+    // in the hand — an ōgi player's pieces, the Prisoner among them against
+    // xiongqi, and the Cannon a xiongqi player has taken back. A drop is
+    // named by its piece, not by the held token: two droppable tokens of one
+    // name (`F` and `F'`, between two ōgi players) are one drop, listed once.
+    let mut named: Vec<ActorName> = Vec::new();
+    for (piece, count) in position.hand(side) {
+        if count == 0 || !piece.belongs_to(side) {
+            continue;
+        }
+        let Some(actor) = drop_name(piece, variants) else {
+            continue;
+        };
+        if named.contains(&actor) {
+            continue;
+        }
+        named.push(actor.clone());
+        for to in Square::all() {
+            if position.piece_at(to).is_some() {
                 continue;
             }
-            let Some(actor) = ActorName::for_letter(variant, piece.kind_letter()) else {
-                continue;
+            let mv = Move::Drop {
+                piece: actor.clone(),
+                to,
             };
-            if named.contains(&actor) {
-                continue;
-            }
-            named.push(actor.clone());
-            for to in Square::all() {
-                if position.piece_at(to).is_some() {
-                    continue;
-                }
-                let mv = Move::Drop {
-                    piece: actor.clone(),
-                    to,
-                };
-                if resolve_full(position, &mv).is_ok() {
-                    moves.push(mv);
-                }
+            if resolve_full(position, &mv).is_ok() {
+                moves.push(mv);
             }
         }
     }
@@ -511,6 +512,33 @@ mod tests {
             (
                 "7k^/8/8/3S4/8/8/8/4K^3 / J/c",
                 "[\"d5\",\"d6\",null]",
+                false,
+            ),
+            // A Prisoner is written `F` like the Fu, under the derivation
+            // marker: a piece of the xiongqi style, and no foot-soldier. Its
+            // board move resets nothing — the Fu's, beside it, does —…
+            (
+                "7k^/8/8/3F'4/8/8/8/4K^3 / J/c",
+                "[\"d5\",\"d6\",null]",
+                false,
+            ),
+            ("7k^/8/8/3F4/8/8/8/4K^3 / J/c", "[\"d5\",\"d6\",null]", true),
+            // … unless it captures.
+            (
+                "7k^/8/3s4/3F'4/8/8/8/4K^3 / J/c",
+                "[\"d5\",\"d6\",null]",
+                true,
+            ),
+            // No drop is irreversible, whichever player makes it: the ōgi
+            // player's Prisoner, the xiongqi player's Cannon.
+            (
+                "7k^/8/8/8/8/8/8/4K^3 F'/ J/c",
+                "[null,\"d4\",\"prisoner\"]",
+                false,
+            ),
+            (
+                "7k^/8/8/8/8/8/8/4K^3 /c c/J",
+                "[null,\"d4\",\"cannon\"]",
                 false,
             ),
         ];
@@ -1126,5 +1154,391 @@ mod tests {
         }
         // Beside a plain Fu they add nothing.
         assert_eq!(with_hand("+FF"), 60);
+    }
+    // ---- The pairing ōgi–xiongqi: the Prisoner and the returned Cannon ----
+    // (`interactions-ogi-xiongqi.md`; *Kernel — Sanki* §I.4–I.6.)
+
+    fn moves_from(position: &Position, from: &str) -> Vec<String> {
+        let mut out: Vec<String> = legal_moves(position)
+            .iter()
+            .filter_map(|m| match m {
+                Move::Board { from: f, to, actor } if f.to_string() == from => Some(format!(
+                    "{to}{}",
+                    actor.as_ref().map(|a| format!("={a}")).unwrap_or_default()
+                )),
+                _ => None,
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn drops_of(position: &Position, name: &str) -> usize {
+        legal_moves(position)
+            .iter()
+            .filter(|m| matches!(m, Move::Drop { piece, .. } if piece.as_str() == name))
+            .count()
+    }
+
+    #[test]
+    fn the_cannon_changes_camp_at_each_capture() {
+        use super::apply_ply;
+        use crate::pmn::to_pmn;
+        // The worked example of `interactions-ogi-xiongqi.md`, ōgi first: a
+        // Prisoner taken by the xiongqi King is a Cannon in the xiongqi
+        // hand; dropped, it is an ordinary Cannon; taken by the Silver, a
+        // Prisoner again, in the ōgi hand.
+        let plies = [
+            (
+                "[\"e8\",\"e7\",null]",
+                "e8+e7/c",
+                true,
+                "8/4k^3/8/8/8/3S4/8/K^7 /c J/c",
+            ),
+            (
+                "[\"a1\",\"a2\",null]",
+                "a1-a2",
+                false,
+                "8/4k^3/8/8/8/3S4/K^7/8 /c c/J",
+            ),
+            (
+                "[null,\"d4\",\"cannon\"]",
+                "c*d4",
+                false,
+                "8/4k^3/8/8/3c4/3S4/K^7/8 / J/c",
+            ),
+            (
+                "[\"d3\",\"d4\",null]",
+                "d3+d4/F'",
+                true,
+                "8/4k^3/8/8/3S4/8/K^7/8 F'/ c/J",
+            ),
+        ];
+        let mut position = pos("4-k^3/4F'3/8/8/8/3S4/8/K^7 / c/J");
+        for (content, written, irreversible, next) in plies {
+            let ply = mv(content);
+            assert_eq!(to_pmn(&position, &ply).as_deref(), Ok(written));
+            let applied = apply_ply(&position, &ply).expect("legal ply");
+            assert_eq!(applied.position.to_feen(), next, "{content}");
+            assert_eq!(applied.irreversible, irreversible, "{content}");
+            position = applied.position;
+        }
+        // And the cycle goes on: the Prisoner is dropped in its turn, and
+        // taken back a Cannon.
+        let position = apply(&position, &mv("[\"e7\",\"e6\",null]")).expect("legal");
+        let position = apply(&position, &mv("[null,\"f5\",\"prisoner\"]")).expect("legal");
+        assert_eq!(position.to_feen(), "8/8/4-k^3/5F'2/3S4/8/K^7/8 / c/J");
+        let position = apply(&position, &mv("[\"e6\",\"f5\",null]")).expect("legal");
+        assert_eq!(position.to_feen(), "8/8/8/5k^2/3S4/8/K^7/8 /c J/c");
+    }
+
+    #[test]
+    fn a_prisoner_steps_and_captures_as_a_silver_general() {
+        // Five destinations: straight forward — the ōgi player's forward —
+        // and the four diagonals; never sideways, never straight back.
+        let first = pos("4k^3/8/8/8/3F'4/8/8/K^7 / J/c");
+        assert_eq!(moves_from(&first, "d4"), ["c3", "c5", "d5", "e3", "e5"]);
+        let second = pos("k^7/8/8/8/3f'4/8/8/4K^3 / j/C");
+        assert_eq!(moves_from(&second, "d4"), ["c3", "c5", "d3", "e3", "e5"]);
+        // It captures on those squares, and the xiongqi piece it takes is a
+        // Fu in the ōgi hand — or, for a Cannon, another Prisoner.
+        let position = pos("4k^3/8/8/2c1h3/3F'4/8/8/K^7 / J/c");
+        let taken = apply(&position, &mv("[\"d4\",\"e5\",null]")).expect("legal");
+        assert_eq!(taken.to_feen(), "4k^3/8/8/2c1F'3/8/8/8/K^7 F/ c/J");
+        let taken = apply(&position, &mv("[\"d4\",\"c5\",null]")).expect("legal");
+        assert_eq!(taken.to_feen(), "4k^3/8/8/2F'1h3/8/8/8/K^7 F'/ c/J");
+        // It gives check straight ahead and on a diagonal; beside the King
+        // it gives none: it never steps sideways.
+        for (feen, content, next) in [
+            (
+                "4k^3/8/4F'3/8/8/8/8/K^7 / J/c",
+                "[\"e6\",\"e7\",null]",
+                "4-k^3/4F'3/8/8/8/8/8/K^7 / c/J",
+            ),
+            (
+                "4k^3/8/4F'3/8/8/8/8/K^7 / J/c",
+                "[\"e6\",\"d7\",null]",
+                "4-k^3/3F'4/8/8/8/8/8/K^7 / c/J",
+            ),
+            (
+                "4k^3/2F'5/8/8/8/8/8/K^7 / J/c",
+                "[\"c7\",\"d8\",null]",
+                "3F'k^3/8/8/8/8/8/8/K^7 / c/J",
+            ),
+        ] {
+            let after = apply(&pos(feen), &mv(content)).expect("legal");
+            assert_eq!(after.to_feen(), next, "{feen} {content}");
+        }
+    }
+
+    #[test]
+    fn a_prisoner_never_promotes() {
+        // Into, within and out of the ōgi promotion zone (ranks 6 to 8 for
+        // the first seat), and onto its last rank, where a Fu must promote:
+        // the Prisoner is offered nothing, and every name is refused.
+        for (feen, from, to) in [
+            ("4k^3/8/8/3F'4/8/8/8/K^7 / J/c", "d5", "d6"),
+            ("4k^3/8/3F'4/8/8/8/8/K^7 / J/c", "d6", "d7"),
+            ("7k^/3F'4/8/8/8/8/8/K^7 / J/c", "d7", "d8"),
+            ("7k^/3F'4/8/8/8/8/8/K^7 / J/c", "d7", "c6"),
+            ("3F'3k^/8/8/8/8/8/8/K^7 / J/c", "d8", "c7"),
+        ] {
+            let position = pos(feen);
+            let plain = format!("[\"{from}\",\"{to}\",null]");
+            let next = apply(&position, &mv(&plain)).expect("the Prisoner moves");
+            let arrived = next
+                .piece_at(crate::domain::square::Square::parse(to).expect("a square"))
+                .expect("the Prisoner arrived");
+            assert_eq!(arrived.to_string(), "F'", "{feen} {to}");
+            for name in ["tokin", "promotedsilver", "silver", "cannon", "prisoner"] {
+                let named = format!("[\"{from}\",\"{to}\",\"{name}\"]");
+                assert_eq!(
+                    validate(&position, &mv(&named)),
+                    Err(IllegalReason::IllegalPromotion),
+                    "{feen} {to} {name}"
+                );
+            }
+            // Listed once: no promoted twin beside the move.
+            assert!(moves_from(&position, from).contains(&to.to_owned()));
+            assert!(moves_from(&position, from).iter().all(|m| !m.contains('=')));
+        }
+        // A Fu on the same squares is offered its promotion, and must take
+        // it on the last rank.
+        let fu = pos("7k^/3F4/8/8/8/8/8/K^7 / J/c");
+        assert_eq!(moves_from(&fu, "d7"), ["d8=tokin"]);
+        // On its last rank the Prisoner has its two steps back.
+        let last = pos("3F'3k^/8/8/8/8/8/8/K^7 / J/c");
+        assert_eq!(moves_from(&last, "d8"), ["c7", "e7"]);
+    }
+
+    #[test]
+    fn both_players_drop_between_ogi_and_xiongqi() {
+        // Two lone Kings (the ōgi King on a1, the xiongqi King on e8) and
+        // both hands: 62 empty squares.
+        let ogi = pos("4k^3/8/8/8/8/8/8/K^7 FF'/c J/c");
+        // The Fu keeps off its last rank; the Prisoner goes anywhere.
+        assert_eq!(drops_of(&ogi, "fu"), 55);
+        assert_eq!(drops_of(&ogi, "prisoner"), 62);
+        assert_eq!(legal_moves(&ogi).len(), 3 + 55 + 62);
+        // The Cannon in the other hand is not the ōgi player's to drop, and
+        // an ōgi player never holds one.
+        assert_eq!(drops_of(&ogi, "cannon"), 0);
+        assert_eq!(
+            validate(&ogi, &mv("[null,\"d4\",\"cannon\"]")),
+            Err(IllegalReason::IllegalDrop)
+        );
+        // The xiongqi player drops its Cannon anywhere, and nothing else:
+        // neither the ōgi hand's pieces, nor the inert ōgi tokens of its own.
+        let xiongqi = pos("4k^3/8/8/8/8/8/8/K^7 FF'/cFR c/J");
+        assert_eq!(drops_of(&xiongqi, "cannon"), 62);
+        assert_eq!(legal_moves(&xiongqi).len(), 5 + 62);
+        for name in ["fu", "prisoner", "rook", "chariot", "soldier"] {
+            assert_eq!(
+                validate(&xiongqi, &mv(&format!("[null,\"d4\",\"{name}\"]"))),
+                Err(IllegalReason::IllegalDrop),
+                "{name}"
+            );
+        }
+        // Each name names its own token: `fu` the Fu, `prisoner` the
+        // Prisoner — a hand that holds one does not drop the other.
+        let fu_alone = pos("4k^3/8/8/8/8/8/8/K^7 F/ J/c");
+        assert_eq!(
+            (drops_of(&fu_alone, "fu"), drops_of(&fu_alone, "prisoner")),
+            (55, 0)
+        );
+        assert_eq!(
+            validate(&fu_alone, &mv("[null,\"d4\",\"prisoner\"]")),
+            Err(IllegalReason::IllegalDrop)
+        );
+        let prisoner_alone = pos("4k^3/8/8/8/8/8/8/K^7 F'/ J/c");
+        assert_eq!(
+            (
+                drops_of(&prisoner_alone, "fu"),
+                drops_of(&prisoner_alone, "prisoner")
+            ),
+            (0, 62)
+        );
+        assert_eq!(
+            validate(&prisoner_alone, &mv("[null,\"d4\",\"fu\"]")),
+            Err(IllegalReason::IllegalDrop)
+        );
+        // The token placed is the token held: `F'` for the Prisoner, on the
+        // last rank too; `F` for the Fu; `c` for the Cannon.
+        let dropped = apply(&ogi, &mv("[null,\"d8\",\"prisoner\"]")).expect("legal");
+        assert_eq!(dropped.to_feen(), "3F'k^3/8/8/8/8/8/8/K^7 F/c c/J");
+        assert_eq!(
+            validate(&ogi, &mv("[null,\"d8\",\"fu\"]")),
+            Err(IllegalReason::IllegalDrop)
+        );
+        let dropped = apply(&xiongqi, &mv("[null,\"d4\",\"cannon\"]")).expect("legal");
+        assert_eq!(dropped.to_feen(), "4k^3/8/8/8/3c4/8/8/K^7 FF'/FR J/c");
+        // No drop lands on an occupied square.
+        assert_eq!(
+            validate(&ogi, &mv("[null,\"e8\",\"prisoner\"]")),
+            Err(IllegalReason::IllegalDrop)
+        );
+        assert_eq!(
+            validate(&xiongqi, &mv("[null,\"a1\",\"cannon\"]")),
+            Err(IllegalReason::IllegalDrop)
+        );
+    }
+
+    #[test]
+    fn nifu_does_not_concern_the_prisoner() {
+        // A Fu on the d-file: no second Fu there, and a Prisoner all the same.
+        let fu_on_file = pos("4k^3/8/8/8/8/3F4/8/K^7 FF'/ J/c");
+        assert_eq!(
+            validate(&fu_on_file, &mv("[null,\"d5\",\"fu\"]")),
+            Err(IllegalReason::IllegalDrop)
+        );
+        assert!(validate(&fu_on_file, &mv("[null,\"d5\",\"prisoner\"]")).is_ok());
+        assert_eq!(drops_of(&fu_on_file, "fu"), 48);
+        assert_eq!(drops_of(&fu_on_file, "prisoner"), 61);
+        // A Prisoner on the d-file is no Fu: a Fu drops beside it, on its
+        // file; and so does a second Prisoner.
+        let prisoner_on_file = pos("4k^3/8/8/8/8/3F'4/8/K^7 FF'/ J/c");
+        assert!(validate(&prisoner_on_file, &mv("[null,\"d5\",\"fu\"]")).is_ok());
+        assert!(validate(&prisoner_on_file, &mv("[null,\"d5\",\"prisoner\"]")).is_ok());
+        assert_eq!(drops_of(&prisoner_on_file, "fu"), 54);
+    }
+
+    #[test]
+    fn a_prisoner_may_mate_as_it_lands_where_a_fu_may_not() {
+        // The xiongqi King on h8, an ōgi Knight on f6 and a Promoted Silver
+        // on g6: a piece dropped on h7 gives check, is defended, and leaves
+        // no flight — g8 is the Knight's, g7 the Promoted Silver's.
+        let with = |hand: &str| pos(&format!("7k^/8/5N+S1/8/8/8/8/4K^3 {hand}/ J/c"));
+        // A Fu: uchifuzume.
+        assert_eq!(
+            validate(&with("F"), &mv("[null,\"h7\",\"fu\"]")),
+            Err(IllegalReason::Uchifuzume)
+        );
+        // A Prisoner: checkmate.
+        let mated = apply(&with("F'"), &mv("[null,\"h7\",\"prisoner\"]")).expect("legal");
+        assert_eq!(mated.to_feen(), "7-k^/7F'/5N+S1/8/8/8/8/4K^3 / c/J");
+        assert!(matches!(
+            status(&mated),
+            Verdict::Terminated {
+                status: Status::Checkmate,
+                ..
+            }
+        ));
+        // And from g7, on the diagonal.
+        let mated = apply(&with("F'"), &mv("[null,\"g7\",\"prisoner\"]")).expect("legal");
+        assert!(matches!(
+            status(&mated),
+            Verdict::Terminated {
+                status: Status::Checkmate,
+                ..
+            }
+        ));
+        assert_eq!(drops_of(&with("F'"), "prisoner"), 60);
+        assert_eq!(drops_of(&with("F"), "fu"), 52);
+    }
+
+    #[test]
+    fn a_cannon_may_mate_as_it_lands() {
+        // The ōgi King on a1 behind its own Fu on a2, a Chariot on the
+        // b-file: a Cannon dropped on the a-file beyond the Fu takes the Fu
+        // for its screen.
+        let position = pos("1r5k^/8/8/8/8/8/F7/K^7 /c c/J");
+        let mated = apply(&position, &mv("[null,\"a5\",\"cannon\"]")).expect("legal");
+        assert_eq!(mated.to_feen(), "1r5k^/8/8/c7/8/8/F7/-K^7 / J/c");
+        assert!(matches!(
+            status(&mated),
+            Verdict::Terminated {
+                status: Status::Checkmate,
+                ..
+            }
+        ));
+        // Dropped next to the Fu it gives check and is taken: no mate.
+        let checked = apply(&position, &mv("[null,\"a3\",\"cannon\"]")).expect("legal");
+        assert_eq!(checked.to_feen(), "1r5k^/8/8/8/8/c7/F7/-K^7 / J/c");
+        assert_eq!(status(&checked), Verdict::Ongoing);
+        assert_eq!(moves_from(&checked, "a2"), ["a3"]);
+        // Dropped off the file it gives no check.
+        let quiet = apply(&position, &mv("[null,\"c5\",\"cannon\"]")).expect("legal");
+        assert_eq!(quiet.to_feen(), "1r5k^/8/8/2c5/8/8/F7/K^7 / J/c");
+    }
+
+    #[test]
+    fn a_xiongqi_player_parries_a_check_by_dropping_its_cannon() {
+        // The xiongqi King on h8 in check on the h-file, g8 and g7 held by a
+        // second Rook: no King move, no capture — checkmate, unless a Cannon
+        // is in hand to be put on the line.
+        let with = |hand: &str| pos(&format!("7-k^/8/8/8/8/8/8/K^5RR /{hand} c/J"));
+        let checkmate = |position: &Position| {
+            matches!(
+                status(position),
+                Verdict::Terminated {
+                    status: Status::Checkmate,
+                    ..
+                }
+            )
+        };
+        assert!(checkmate(&with("")));
+        // An inert ōgi token in the xiongqi hand parries nothing.
+        assert!(checkmate(&with("F")));
+        assert!(checkmate(&with("2FR")));
+        // The Cannon does, on each of the six squares between.
+        let parried = with("c");
+        assert_eq!(status(&parried), Verdict::Ongoing);
+        assert_eq!(legal_moves(&parried).len(), 6);
+        assert_eq!(drops_of(&parried, "cannon"), 6);
+        let next = apply(&parried, &mv("[null,\"h4\",\"cannon\"]")).expect("legal");
+        assert_eq!(next.to_feen(), "7k^/8/8/8/7c/8/8/K^5RR / J/c");
+        // Dropped off the line it parries nothing.
+        assert_eq!(
+            validate(&parried, &mv("[null,\"d4\",\"cannon\"]")),
+            Err(IllegalReason::LeavesRoyalInCheck)
+        );
+    }
+
+    #[test]
+    fn a_drop_closes_the_face_and_opens_a_cannons_line() {
+        // The two Kings on the e-file, nothing between: the ōgi King is in
+        // check by the face, and a Prisoner dropped between closes it — the
+        // xiongqi King loses its `+`.
+        let faced = pos("4+k^3/8/8/8/8/8/8/4-K^3 F'/ J/c");
+        assert_eq!(drops_of(&faced, "prisoner"), 6);
+        let closed = apply(&faced, &mv("[null,\"e4\",\"prisoner\"]")).expect("legal");
+        assert_eq!(closed.to_feen(), "4k^3/8/8/8/4F'3/8/8/4K^3 / c/J");
+        // A piece dropped between a Cannon and its prey is the screen the
+        // Cannon needed: the ōgi player may not make one before its King…
+        let aimed = pos("k^7/8/8/4c3/8/8/8/4K^3 F'/ J/c");
+        assert_eq!(
+            validate(&aimed, &mv("[null,\"e3\",\"prisoner\"]")),
+            Err(IllegalReason::LeavesRoyalInCheck)
+        );
+        assert!(validate(&aimed, &mv("[null,\"d3\",\"prisoner\"]")).is_ok());
+        // … and a xiongqi player may: a Cannon dropped behind a piece that
+        // stands before the ōgi King gives check over it.
+        let screen = pos("k^7/8/8/8/8/8/4F3/4K^3 /c c/J");
+        let checked = apply(&screen, &mv("[null,\"e6\",\"cannon\"]")).expect("legal");
+        assert_eq!(checked.to_feen(), "k^7/8/4c3/8/8/8/4F3/4-K^3 / J/c");
+    }
+
+    #[test]
+    fn two_lone_kings_are_dead_only_with_no_droppable_piece_in_hand() {
+        let insufficient = |hands: &str| {
+            matches!(
+                status(&pos(&format!("4k^3/8/8/8/8/8/8/K^7 {hands} J/c"))),
+                Verdict::Terminated {
+                    status: Status::Insufficient,
+                    ..
+                }
+            )
+        };
+        assert!(insufficient("/"));
+        // The inert ōgi tokens of the xiongqi hand do not keep the game
+        // alive…
+        assert!(insufficient("/F"));
+        assert!(insufficient("/2FBR"));
+        // … a Fu or a Prisoner in the ōgi hand does, and a Cannon in the
+        // xiongqi hand.
+        assert!(!insufficient("F/"));
+        assert!(!insufficient("F'/"));
+        assert!(!insufficient("/c"));
+        assert!(!insufficient("/cF"));
     }
 }

@@ -30,9 +30,8 @@ use crate::domain::outcome::IllegalReason;
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
-use crate::domain::variant::Variant;
 use crate::legality::castling::resolve_castling;
-use crate::legality::drops::{drop_is_legal, is_droppable};
+use crate::legality::drops::{drop_is_legal, is_named};
 use crate::legality::en_passant::en_passant_capture;
 use crate::legality::promotion::resolve_promotion;
 use crate::legality::self_check::move_is_safe;
@@ -181,35 +180,24 @@ fn resolve_drop(
     to: Square,
 ) -> Result<Effect, IllegalReason> {
     let side = position.active_side();
-    let variant = position.active_variant();
     let variants = position.variants();
     let piece_at = |square: Square| position.piece_at(square);
 
-    // Only ōgi drops: chess and xiongqi have no drop mechanic (rules-of-chess
-    // §Captures, rules-of-xiongqi §Illegal Moves). Under canonical play their
-    // trays hold only opponent-case pieces — unmatched below anyway — but the
-    // explicit gate keeps a crafted own-case tray piece from ever dropping.
-    if variant != Variant::Ogi {
-        return Err(IllegalReason::IllegalDrop);
-    }
-
-    // Resolve the named piece to its base letter within the active variant. A
-    // name outside the variant's drop vocabulary makes the drop illegal.
-    let letter = name.letter_for(variant).ok_or(IllegalReason::IllegalDrop)?;
-
-    // Find a droppable held piece of that type. Held pieces of a given type are
-    // interchangeable for dropping, so the first match is taken; reusing the
-    // exact held token preserves its derivation flag in the resulting board
-    // state. "Droppable" is the universal rule — the token's case matches its
-    // holder's side — and the token is one the table lists in the hand
-    // (`is_droppable`).
+    // Find the held piece the actor names. "Droppable" is the universal rule
+    // — the token's case matches its holder's side — and the token is one a
+    // table lists in the hand; its name is read in the piece vocabulary of
+    // the variant of its **style** (`is_named`; *Kernel — Sanki* §I.4,
+    // condition 1), so that `fu` and `prisoner` tell an ōgi player's `F` from
+    // its `F'`, and a name outside that vocabulary names nothing. No gate on
+    // the mover's variant is needed above that: a chess player's table lists
+    // no piece in the hand, and under canonical play a chess or a xiongqi
+    // tray holds opponent-case pieces only — but for the Cannon a xiongqi
+    // player takes back from an ōgi player's Prisoner. Held pieces of one
+    // name are interchangeable for dropping, so the first match is taken;
+    // the exact held token is placed, its derivation marker with it.
     let held = position
         .hand(side)
-        .find(|(piece, _)| {
-            piece.kind_letter() == letter
-                && piece.belongs_to(side)
-                && is_droppable(*piece, variants)
-        })
+        .find(|(piece, _)| piece.belongs_to(side) && is_named(*piece, name, variants))
         .map(|(piece, _)| piece)
         .ok_or(IllegalReason::IllegalDrop)?;
 
@@ -529,13 +517,95 @@ mod tests {
     #[test]
     fn non_ogi_drop_is_illegal_even_with_a_crafted_hand() {
         // A chess player with a crafted own-case Rook in hand: the drop is
-        // rejected by the variant gate (chess has no drop mechanic).
+        // rejected — the chess table lists no piece in the hand, and no
+        // vocabulary names it there.
         let p = pos("4k^3/8/8/8/8/8/8/4K^3 R/ W/w");
         let mv = Move::Drop {
             piece: crate::domain::actor::ActorName::parse("rook").expect("name"),
             to: sq("e5"),
         };
         assert_eq!(resolve(&p, &mv), Err(IllegalReason::IllegalDrop));
+        // Nor a xiongqi player's crafted own-case Chariot, under either of
+        // its names.
+        let p = pos("4k^3/8/8/8/8/8/8/K^7 R/ C/j");
+        for name in ["chariot", "rook"] {
+            let mv = Move::Drop {
+                piece: crate::domain::actor::ActorName::parse(name).expect("name"),
+                to: sq("e5"),
+            };
+            assert_eq!(resolve(&p, &mv), Err(IllegalReason::IllegalDrop), "{name}");
+        }
+    }
+
+    fn drop(name: &str, to: &str) -> Move {
+        Move::Drop {
+            piece: crate::domain::actor::ActorName::parse(name).expect("name"),
+            to: sq(to),
+        }
+    }
+
+    #[test]
+    fn a_drop_places_the_token_its_name_designates() {
+        // Ōgi against xiongqi: `fu` is the ōgi player's `F`, `prisoner` its
+        // `F'`, `cannon` the xiongqi player's `c` — the held token itself is
+        // placed, its derivation marker with it.
+        let ogi = pos("4k^3/8/8/8/8/8/8/K^7 FF'/c J/c");
+        assert_eq!(
+            resolve(&ogi, &drop("fu", "e5")),
+            Ok(Effect::Drop {
+                piece: piece("F"),
+                to: sq("e5"),
+            })
+        );
+        assert_eq!(
+            resolve(&ogi, &drop("prisoner", "e5")),
+            Ok(Effect::Drop {
+                piece: piece("F'"),
+                to: sq("e5"),
+            })
+        );
+        // The Cannon is in the other hand.
+        assert_eq!(
+            resolve(&ogi, &drop("cannon", "e5")),
+            Err(IllegalReason::IllegalDrop)
+        );
+        let xiongqi = pos("4k^3/8/8/8/8/8/8/K^7 FF'/c c/J");
+        assert_eq!(
+            resolve(&xiongqi, &drop("cannon", "e5")),
+            Ok(Effect::Drop {
+                piece: piece("c"),
+                to: sq("e5"),
+            })
+        );
+        for name in ["fu", "prisoner"] {
+            assert_eq!(
+                resolve(&xiongqi, &drop(name, "e5")),
+                Err(IllegalReason::IllegalDrop),
+                "{name}"
+            );
+        }
+        // An inert token — the other camp's case — is never dropped: the
+        // xiongqi player's ōgi tokens, and a Cannon were it in the ōgi hand.
+        let inert = pos("4k^3/8/8/8/8/8/8/K^7 c/FR c/J");
+        for name in ["fu", "rook", "cannon"] {
+            assert_eq!(
+                resolve(&inert, &drop(name, "e5")),
+                Err(IllegalReason::IllegalDrop),
+                "{name}"
+            );
+        }
+        let inert = pos("4k^3/8/8/8/8/8/8/K^7 c/FR J/c");
+        assert_eq!(
+            resolve(&inert, &drop("cannon", "e5")),
+            Err(IllegalReason::IllegalDrop)
+        );
+        // A drop that leaves the mover's own King in check is refused for
+        // that: the Prisoner made the screen of a Cannon aimed at its King.
+        let aimed = pos("k^7/8/8/4c3/8/8/8/4K^3 F'/ J/c");
+        assert_eq!(
+            resolve(&aimed, &drop("prisoner", "e3")),
+            Err(IllegalReason::LeavesRoyalInCheck)
+        );
     }
 
     #[test]

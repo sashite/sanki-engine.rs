@@ -36,7 +36,8 @@
 //! **per piece** ([`Kind::of_piece`]): a piece bearing the derivation marker,
 //! between two different variants, is read in the other side's table although
 //! it attacks *for* its own side — and attacks nothing when that table does not
-//! list it, as is the case of every such token so far.
+//! list it, as is the case of every such token but one: the Prisoner, `F'` in
+//! the camp that faces xiongqi.
 //!
 //! | Token | Piece (variant) | Attack |
 //! |-------|-----------------|--------|
@@ -52,6 +53,7 @@
 //! | `P`, `F`, `S` | Pawn, Fu, Soldier | variant-specific capture pattern — the Soldier's sideways capture under `+S` alone |
 //! | `G`, `+F`, `+S`, `+N`, `+L` | Gold General and its like (ōgi) | one step, six directions (side-dependent) |
 //! | `S` | Silver General (ōgi) | one step, five directions (side-dependent) |
+//! | `F'` | Prisoner (xiongqi style, in the other camp) | as the Silver General, forward being its own side's |
 //! | `N` | Knight (ōgi) | two forward leaps |
 //! | `L` | Lance (ōgi) | forward slide |
 //! | `+R` | Dragon (ōgi) | orthogonal slide + diagonal step |
@@ -433,6 +435,44 @@ mod tests {
             attackers_of(sq("e8"), Side::First, pairing, &b),
             vec![sq("e4")]
         );
+    }
+
+    #[test]
+    fn the_prisoner_attacks_the_five_squares_of_a_silver_general() {
+        // Ōgi (first) against xiongqi (second): `F'` is the Prisoner — the
+        // one foreign token a table lists —, and attacks straight forward
+        // and on the four diagonals, forward being its own side's.
+        let pairing = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+        let squares = [("d4", "F'")];
+        let b = board(&squares);
+        for target in Square::all() {
+            let expected = ["c5", "d5", "e5", "c3", "e3"].contains(&target.to_string().as_str());
+            assert_eq!(
+                is_attacked(target, Side::First, pairing, &b),
+                expected,
+                "{target}"
+            );
+            assert_eq!(attacks_from(sq("d4"), pairing, target, &b), expected);
+            assert!(!is_attacked(target, Side::Second, pairing, &b), "{target}");
+        }
+        // Ōgi second: forward is toward rank 1.
+        let pairing = VariantAssignment::new(Variant::Xiongqi, Variant::Ogi);
+        let squares = [("d4", "f'")];
+        let b = board(&squares);
+        for target in Square::all() {
+            let expected = ["c3", "d3", "e3", "c5", "e5"].contains(&target.to_string().as_str());
+            assert_eq!(
+                is_attacked(target, Side::Second, pairing, &b),
+                expected,
+                "{target}"
+            );
+        }
+        // The Fu beside it attacks one square.
+        let pairing = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+        let squares = [("d4", "F")];
+        let b = board(&squares);
+        assert!(is_attacked(sq("d5"), Side::First, pairing, &b));
+        assert!(!is_attacked(sq("c5"), Side::First, pairing, &b));
     }
 
     #[test]

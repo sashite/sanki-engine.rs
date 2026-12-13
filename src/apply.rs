@@ -66,7 +66,7 @@ pub enum Effect {
     },
     /// Castling (chess): joint King-and-Rook move, no capture.
     Castle(CastlingMove),
-    /// Placement (drop, ōgi): `piece` leaves the side to move's hand and is set on
+    /// Placement (drop): `piece` leaves the side to move's hand and is set on
     /// `to` (an empty square, never a capture).
     Drop {
         /// Piece set, removed from the side to move's hand.

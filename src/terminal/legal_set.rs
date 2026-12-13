@@ -9,7 +9,7 @@
 //!   self-check ([`crate::legality::self_check`]);
 //! - en passant ([`crate::legality::en_passant`]);
 //! - castling ([`crate::legality::castling`], for the variants that castle);
-//! - ōgi drops ([`crate::legality::drops`]).
+//! - the drops of either player ([`crate::legality::drops`]).
 //!
 //! Two legality readings coexist for drops, hence two predicates:
 //!
@@ -59,7 +59,7 @@
 use crate::domain::piece::Piece;
 use crate::domain::side::Side;
 use crate::domain::square::Square;
-use crate::domain::variant::{Variant, VariantAssignment};
+use crate::domain::variant::VariantAssignment;
 use crate::legality::castling::resolve_castling;
 use crate::legality::drops::{drop_is_legal, is_droppable};
 use crate::legality::en_passant::en_passant_capture;
@@ -146,7 +146,6 @@ fn has_move(
     require_safe: bool,
     exclude_uchifuzume: bool,
 ) -> bool {
-    let own_variant = variants.variant_of(side);
     let occupant_side = |square: Square| piece_at(square).map(Piece::side);
 
     // 1. Board moves (and en passant) of each piece of the side.
@@ -234,16 +233,14 @@ fn has_move(
         }
     }
 
-    // 3. Drops — only when the side's variant is ōgi: chess and xiongqi have no
-    // drop mechanic, and their (inert) trays must never yield a phantom move —
-    // `resolve` rejects such drops, and this enumeration must agree with it
-    // (a crafted own-case piece in an inert tray would otherwise make `status`
-    // disagree with `legal_moves`). `hand` is `side`'s own pieces only (module
-    // doc); a drop that parries the check is legal (uchifuzume is excluded
-    // only in the full reading).
-    if own_variant != Variant::Ogi {
-        return false;
-    }
+    // 3. Drops — of either player: the tokens of `side`'s own case that a
+    // table lists in the hand (`is_droppable`), exactly those `resolve`
+    // admits, so that `status` cannot disagree with `legal_moves`. An inert
+    // tray — opponent-case pieces, all a chess player ever holds — yields no
+    // phantom move; an ōgi player's pieces do, and the Cannon a xiongqi
+    // player has taken back: it may parry a check as it lands. `hand` is
+    // `side`'s own pieces only (module doc); a drop that parries the check
+    // is legal (uchifuzume is excluded only in the full reading).
     for &dropped in hand {
         if !dropped.belongs_to(side) {
             continue; // defense in depth: callers must already pass side's own hand
@@ -491,13 +488,69 @@ mod tests {
     #[test]
     fn non_ogi_holder_gets_no_phantom_drop() {
         // A crafted own-case piece in a chess hand must not conjure a legal
-        // move: chess (and xiongqi) have no drop mechanic, and this predicate
-        // must agree with `resolve`. Stalemate geometry: King h1 boxed by the
-        // queen g3.
+        // move: the chess table lists no piece in the hand, and this
+        // predicate must agree with `resolve`. Stalemate geometry: King h1
+        // boxed by the queen g3.
         let b = board(&[("h1", "K^"), ("g3", "q"), ("g8", "k^")]);
         assert!(!has_legal_move(Side::First, CHESS, &b, &[piece("R")]));
         // Same material in an ōgi hand: the drop is a real move.
         assert!(has_legal_move(Side::First, OGI, &b, &[piece("R")]));
+        // Nor do the pieces a xiongqi player never drops — a Chariot, a
+        // Soldier —, against any opponent.
+        let xiongqi = VariantAssignment {
+            first: Variant::Xiongqi,
+            second: Variant::Ogi,
+        };
+        let b = board(&[("h1", "K^"), ("g3", "+r"), ("a8", "k^")]);
+        assert!(!has_legal_move(
+            Side::First,
+            xiongqi,
+            &b,
+            &[piece("R"), piece("S")]
+        ));
+    }
+
+    #[test]
+    fn a_xiongqi_player_drops_the_cannon_it_holds_in_its_own_case() {
+        use super::has_full_legal_move;
+        let pairing = VariantAssignment {
+            first: Variant::Ogi,
+            second: Variant::Xiongqi,
+        };
+        // The xiongqi King h8 in check on the h-file, g8 and g7 held by a
+        // second Rook: no board move.
+        let b = board(&[("h8", "k^"), ("h1", "R"), ("g1", "R"), ("a1", "K^")]);
+        assert!(!has_legal_move(Side::Second, pairing, &b, &[]));
+        // The Cannon it took back parries on the line…
+        assert!(has_legal_move(Side::Second, pairing, &b, &[piece("c")]));
+        assert!(has_full_legal_move(
+            Side::Second,
+            pairing,
+            &b,
+            &[piece("c")],
+            &[]
+        ));
+        assert!(has_pseudo_legal_move(
+            Side::Second,
+            pairing,
+            &b,
+            &[piece("c")]
+        ));
+        // … the inert ōgi tokens of its hand do not, a Prisoner it could
+        // never hold neither.
+        for inert in ["F", "R", "F'", "C"] {
+            assert!(
+                !has_legal_move(Side::Second, pairing, &b, &[piece(inert)]),
+                "{inert}"
+            );
+        }
+        // The ōgi player's own-case Prisoner is a move of its own: stalemate
+        // geometry (King a1 boxed by a Chariot on b8 and one on h2), parried
+        // by nothing, relieved by a drop.
+        let b = board(&[("a1", "K^"), ("b8", "r"), ("h2", "r"), ("h8", "k^")]);
+        assert!(!has_legal_move(Side::First, pairing, &b, &[]));
+        assert!(has_legal_move(Side::First, pairing, &b, &[piece("F'")]));
+        assert!(!has_legal_move(Side::First, pairing, &b, &[piece("c")]));
     }
 
     #[test]

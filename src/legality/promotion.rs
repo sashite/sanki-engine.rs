@@ -531,6 +531,63 @@ mod tests {
     }
 
     #[test]
+    fn a_prisoner_is_offered_no_promotion() {
+        // `F'` in an ōgi camp, against xiongqi, is a piece of the xiongqi
+        // style: the ōgi zone does not concern it (*Kernel — Sanki* §I.4,
+        // condition 2), and the xiongqi table promotes its Soldier alone.
+        // Into the zone, within it, out of it, onto the last rank — where a
+        // Fu must promote —: no actor, and none accepted.
+        for (pairing, token, squares) in [
+            (
+                VariantAssignment::new(Variant::Ogi, Variant::Xiongqi),
+                "F'",
+                [("d5", "d6"), ("d6", "d7"), ("d7", "d8"), ("d6", "c5")],
+            ),
+            (
+                VariantAssignment::new(Variant::Xiongqi, Variant::Ogi),
+                "f'",
+                [("d4", "d3"), ("d3", "d2"), ("d2", "d1"), ("d3", "c4")],
+            ),
+        ] {
+            for (from, to) in squares {
+                assert_eq!(
+                    resolve_promotion(pairing, piece(token), sq(from), sq(to), None),
+                    Ok(None),
+                    "{token} {from} {to}"
+                );
+                for name in ["tokin", "promotedsilver", "chariot", "empress", "cannon"] {
+                    assert_eq!(
+                        resolve_promotion(
+                            pairing,
+                            piece(token),
+                            sq(from),
+                            sq(to),
+                            Some(&actor(name))
+                        ),
+                        Err(PromotionError::UnexpectedActor),
+                        "{token} {from} {to} {name}"
+                    );
+                }
+            }
+        }
+        // The Fu beside it, on the same squares, is offered the Tokin, and
+        // must take it on the last rank.
+        let pairing = VariantAssignment::new(Variant::Ogi, Variant::Xiongqi);
+        assert!(resolve_promotion(
+            pairing,
+            piece("F"),
+            sq("d5"),
+            sq("d6"),
+            Some(&actor("tokin"))
+        )
+        .is_ok());
+        assert_eq!(
+            resolve_promotion(pairing, piece("F"), sq("d7"), sq("d8"), None),
+            Err(PromotionError::ActorRequired)
+        );
+    }
+
+    #[test]
     fn outside_zone_no_promotion() {
         // Pawn not reaching the last rank: no promotion, no actor.
         assert_eq!(
