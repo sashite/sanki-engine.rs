@@ -11,8 +11,10 @@ crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 **implements that kernel and says so** (`rules::KERNEL_ID`): its rules, its
 GGN tables and its parameters are those of the text. Since step 6 its
 legality corpus is the shared one again, carried to `kernel/2` at the source.
-What remains before a module is built: the session crate and the ABI crate,
-still built to the engine of `kernel/1` (step 7).
+What remains before a module is built (step 7): the session crate, whose
+working tree is built on this engine since 14 December, has no release of
+this engine to name; the ABI crate is still built to the engine of
+`kernel/1`.
 
 ### Step 6 — the corpus
 
@@ -113,12 +115,17 @@ is byte-identical to it again. No rule changes: no line of `src/` is touched.
   bit are unchanged. Found by reading the corpus against the arithmetic of
   *Puzzle Specification — Sanki* §Static legality, which the gate does not
   make; no other camp of the 613 positions exceeds its army.
-- **Categories D and F at the source** still carry ōgi and xiongqi positions
-  of `kernel/1`: eleven scenario vectors, whose chains the rules of
-  `kernel/2` reject — and whose founding positions the gate above, turned
-  on them, refuses, those eleven and no other —, and twelve puzzle vectors.
-  They are the session layer's and the puzzle validator's to recompute
-  (step 7); the README of the shared corpus lists them.
+- **Categories D and F at the source** carried ōgi and xiongqi positions of
+  `kernel/1`: twelve scenario vectors and twelve puzzle vectors, the session
+  layer's and the puzzle validator's to recompute (step 7). Eleven of the
+  scenario vectors have a chain the rules of `kernel/2` reject and a
+  founding position the gate above, turned on them, refuses. *This note
+  first said eleven and no other:* the twelfth,
+  `scenario.cross-variant-uchifuzume-drop-is-skipped`, has a position of
+  `kernel/2` and a chain that replays — and a candidate the selection must
+  skip that is no longer illegal, which only the session kernel run on the
+  whole vector shows (it did, at step 7). The scenario vectors are
+  recomputed since (`scenarios.json` version 11).
 
 ### Step 5 — the identifier, and the order of the recompositions
 
