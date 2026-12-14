@@ -6,15 +6,62 @@ crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+To be released as **0.13.0** — the number the crate bears since 14 December
+2026, so that the crates built on this engine name a version of it that
+`0.12.1`, the engine of `kernel/1`, does not satisfy.
+
 `sashite.sanki.kernel/2` (*Kernel — Sanki*, revisions of 14 and 20 October,
 10 and 13 December 2026), built one step at a time. Since step 5 the engine
 **implements that kernel and says so** (`rules::KERNEL_ID`): its rules, its
 GGN tables and its parameters are those of the text. Since step 6 its
 legality corpus is the shared one again, carried to `kernel/2` at the source.
-What remains before a module is built (step 7): the session crate, whose
-working tree is built on this engine since 14 December, has no release of
-this engine to name; the ABI crate is still built to the engine of
-`kernel/1`.
+The crates of the module are built on this engine since 14 December (step
+7): the session crate (`sashite-sanki-session` 0.16.0) and the ABI crate
+(`sashite-sanki-kernel-wasm` 0.2.0), both unreleased. What remains before a
+module of `kernel/2` is published is the releases themselves, in that
+order, and the pinned build.
+
+### Step 7 — what is built on the engine
+
+- The crate is numbered **0.13.0** (unreleased), so that the session crate
+  (0.16.0), the ABI crate (0.2.0) and the SEI engines name, by version and
+  by path, an engine the published `0.12.1` does not satisfy.
+- `pmn`'s documentation follows *SEI Rules Document — Sanki* as revised on
+  14 December 2026 for `kernel/2`, which carries the rows this module had
+  taken ahead of it — the ōgi promotions, the demoted captures, the
+  Prisoner taken, returned and dropped (`F'*e7`). The document's
+  verification derives the PMN of 82 972 random plies and of the 241
+  admitted vectors apart from this module, and finds the same strings.
+- **`pmn` — the line between SEI's `invalid` and `illegal` is PMN's
+  syntactic validity** (PMN §9.1, §10.1: the grammar, its squares CELL
+  coordinates, its pieces EPIN tokens), read once for `well_formed` and
+  `from_pmn`, with SEI's one addition — a drop names its piece. What that
+  reading refuses is `invalid`; every other string that is no legal,
+  canonical move is `illegal`. Found by the review of the rules document,
+  which says that a host sending the in-place mutation `square=piece` gets
+  `illegal`: the engine answered `invalid` (`e1=G` → `Malformed`), as it
+  had under `kernel/1`. Behaviour changes, all on strings that are no Sanki
+  move:
+  - `illegal`, formerly `invalid`: the in-place mutation (`e1=G`,
+    `PmnError::UnsupportedForm`); a movement from a square to itself
+    (`e1-e1`, `PmnError::Illegal` — PMN §10.2 holds the matter semantic);
+    a CELL coordinate the two-dimensional notation of the board did not
+    spell (`e`, `e4B`, `aaa1`: `PmnError::OffBoard`).
+  - `invalid`, formerly `illegal`: a capture suffix on a move to an empty
+    square (`a1-a4/R` — PMN gives `-` no capture transformation) or on a
+    drop (`F*e4/f`); a string that begins with `+` or holds a `.` without
+    being a static capture or a drop with capture (`+e2=Q`, `F.`, `..`); a
+    mutating drop whose suffix is no token (`F*e4=`); and a drop with
+    capture that does not name its piece (`.e4` — SEI §3's *a drop names
+    its Piece*, read of both drops PMN has).
+  - `invalid`, formerly `illegal` by precedence: a malformed string that
+    also names a square off the board (`i9-i8=Q/`) — SEI reports an
+    `invalid` first.
+
+  A grammar written apart (regular expressions over PMN §9.1, CELL §6.2
+  and EPIN) classes 554 758 strings as `well_formed` does; the crate's own
+  test compares the two functions on the 402 234 strings of up to five
+  characters over PMN's.
 
 ### Step 6 — the corpus
 

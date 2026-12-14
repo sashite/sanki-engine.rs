@@ -1,17 +1,14 @@
 //! Canonical **PMN** of Sanki moves — the notation the Sashité Engine Interface
 //! (SEI) carries — and its correspondence with the Ply content
 //! `[source, destination, actor]`, as fixed by *SEI Rules Document — Sanki*
-//! (`web-specs.md/rules/sei-sanki.md`). The ōgi rows are those its revision
-//! note of 14 October 2026 announces for `sashite.sanki.kernel/2`, ahead of
-//! the rewriting of its sections: "the actor suffix on an ōgi promotion names
-//! the `+`-marked target", and "the capture suffix of every demoted ōgi
-//! piece" (*Kernel — Sanki* §I.6: a demotion changes the piece's identity,
-//! and PMN writes it). The rows of the pairing ōgi–xiongqi are those of
-//! *Kernel — Sanki* §I.6 — PMN writes the hand token of a turned and of a
-//! returned capture — and, for the drop of the Prisoner, the writing fixed
-//! for `kernel/2` on 13 December 2026: the hand token as held, `F'*e7`. The
-//! text of `kernel/1` knows no derived token in a hand; the revision of the
-//! SEI document is to carry both.
+//! (`web-specs.md/rules/sei-sanki.md`, revision of 14 December 2026 for
+//! `sashite.sanki.kernel/2`): the actor suffix of an ōgi promotion names the
+//! `+`-marked piece placed; the capture suffix is written whenever the token
+//! that enters the hand is another piece than the one captured — a demoted
+//! ōgi piece, a Cannon turned a Prisoner, a Prisoner returned a Cannon
+//! (*Kernel — Sanki* §I.6); and the drop of the Prisoner names the hand
+//! token as held, `F'*e7`. That document was checked against this module by
+//! a derivation written apart (its §Verification).
 //!
 //! Every legal move has exactly one PMN string:
 //!
@@ -20,7 +17,7 @@
 //! | move to an empty square | `src-dst` | `e2-e4` |
 //! | ordinary capture | `src+dst[/captured]` | `e4+d5`, `e1+d1/F`, `d3+d4/F'`, `e8+e7/c` |
 //! | castling | `src~dst` (the royal's squares) | `e1~g1` |
-//! | en passant | `src~dst[/captured]` (the capturer's squares) | `b5~a6` |
+//! | en passant | `src~dst` (the capturer's squares) — never a suffix: the victim is a chess Pawn, the capturer a chess or xiongqi player | `b5~a6`, `a6~b6` |
 //! | promotion | `src-dst=actor`, `src+dst=actor[/captured]` | `a7-a8=Q`, `d5-d6=+S`, `b3+b1=+r/l` |
 //! | drop | `piece*dst` | `F*e4`, `g*f7`, `F'*e7`, `c*d4` |
 //!
@@ -67,22 +64,23 @@ use core::fmt::{self, Write as _};
 use sashite_epin::Identifier as Epin;
 
 /// Why a PMN string could not be read as a Sanki move, in SEI's terms: the first
-/// three variants are `invalid` (the string is not a PMN the rules document can
+/// two variants are `invalid` (the string is not a PMN the rules document can
 /// carry), the others `illegal` (a well-formed string that names no legal,
 /// canonical move of the position).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PmnError {
-    /// Not a PMN string at all, or a form that cannot be spelled on an 8×8
-    /// board (SEI: `invalid`).
+    /// Not a PMN string: one PMN's grammar does not read, its squares CELL
+    /// coordinates and its pieces EPIN tokens (PMN §10.1; SEI: `invalid`).
     Malformed,
     /// A drop written without its piece, `*e4` (SEI: `invalid`; the rules
     /// document requires the piece).
     DropWithoutPiece,
-    /// A square outside the 8×8 board (SEI: `illegal`, the geometry is the
-    /// rules').
+    /// A square the 8×8 board does not have (SEI: `illegal`, the geometry is
+    /// the rules').
     OffBoard,
-    /// A PMN form that no Sanki move takes: the Pass Move, a static capture, an
-    /// in-place mutation, a drop with capture (SEI: `illegal`).
+    /// A well-formed PMN form that no Sanki move takes: the Pass Move, a static
+    /// capture, an in-place mutation, a drop with capture, a mutating drop
+    /// (SEI: `illegal`).
     UnsupportedForm,
     /// A dropped or promotion piece that no vocabulary of the pairing names,
     /// or a token no hand holds — a drop piece under a state or the terminal
@@ -188,26 +186,112 @@ pub fn to_pmn(position: &Position, mv: &Move) -> Result<String, IllegalReason> {
 /// form, the dropped piece's name and the promotion target under the mover's
 /// variant. Legality and canonicity are [`parse_canonical`]'s.
 ///
+/// The string is first read by PMN's grammar alone ([`well_formed`]): what
+/// that reading refuses is `invalid`, and every other error of this function
+/// is `illegal` — SEI reports the first class before the second.
+///
 /// # Errors
-/// See [`PmnError`]; this function never returns `Illegal` or `NotCanonical`.
+/// See [`PmnError`]; this function never returns `NotCanonical`, and returns
+/// `Illegal` for one string only, which names no Ply content: a movement from
+/// a square to itself.
 pub fn from_pmn(position: &Position, pmn: &str) -> Result<Move, PmnError> {
-    let variant = position.active_variant();
-    if pmn == "..." {
-        return Err(PmnError::UnsupportedForm);
+    match shape(pmn)? {
+        Shape::Foreign => Err(PmnError::UnsupportedForm),
+        Shape::Drop { piece, dst } => read_drop(position, piece, dst),
+        Shape::Board { src, dst, actor } => read_board(position.active_variant(), src, dst, actor),
     }
-    if let Some((piece, rest)) = pmn.split_once('*') {
-        return read_drop(position, piece, rest);
-    }
-    if pmn.contains('.') {
-        return Err(PmnError::UnsupportedForm);
-    }
-    if pmn.starts_with('+') {
-        return Err(PmnError::UnsupportedForm);
-    }
-    read_board(variant, pmn)
 }
 
-/// Reads a drop `piece*dst`: `piece` is the part before `*`, `rest` the part after.
+/// A PMN string as PMN's grammar reads it (PMN §9.1), without a position.
+enum Shape<'a> {
+    /// `src(-|+|~)dst[=actor][/captured]`: a movement.
+    Board {
+        src: &'a str,
+        dst: &'a str,
+        actor: Option<Epin>,
+    },
+    /// `piece*dst`: a drop on an empty square, the piece placed as held.
+    Drop { piece: &'a str, dst: &'a str },
+    /// A well-formed PMN move of a form no Sanki move takes: the Pass Move
+    /// `...`, the static capture `+square[/captured]`, the in-place mutation
+    /// `square=piece`, the drop with capture `piece.dst…` and the mutating
+    /// drop `piece*dst=actor`.
+    Foreign,
+}
+
+/// Reads `pmn` by PMN's grammar (PMN §9.1) — the position-free reading that
+/// tells `invalid` from everything else.
+///
+/// The line is PMN's syntactic validity (PMN §10.1): the grammar, its
+/// squares CELL coordinates and its pieces EPIN tokens. SEI adds one rule,
+/// `invalid` too: a drop names its piece (SEI §3, read here of both drops
+/// PMN has, `*` and `.`). What PMN holds to be semantic — a square the board
+/// does not have, a movement from a square to itself — is not this
+/// function's.
+fn shape(pmn: &str) -> Result<Shape<'_>, PmnError> {
+    if pmn == "..." {
+        return Ok(Shape::Foreign);
+    }
+    // A drop: `[piece](*|.)dst[=actor][/captured]`, the capture suffix being
+    // the capturing drop's alone.
+    if let Some(at) = pmn.find(['*', '.']) {
+        let (piece, after) = pmn.split_at(at);
+        let capturing = after.starts_with('.');
+        let rest = after.get(1..).ok_or(PmnError::Malformed)?;
+        let (dst, suffixes) = rest.split_at(rest.find(['=', '/']).unwrap_or(rest.len()));
+        spelled(dst)?;
+        let (actor, captured) = read_suffixes(suffixes)?;
+        if captured.is_some() && !capturing {
+            return Err(PmnError::Malformed);
+        }
+        if piece.is_empty() {
+            // PMN reads it; SEI does not.
+            return Err(PmnError::DropWithoutPiece);
+        }
+        Epin::parse(piece).map_err(|_| PmnError::Malformed)?;
+        return Ok(if capturing || actor.is_some() {
+            Shape::Foreign
+        } else {
+            Shape::Drop { piece, dst }
+        });
+    }
+    // A static capture: `+square[/captured]`.
+    if let Some(rest) = pmn.strip_prefix('+') {
+        let (square, suffix) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+        spelled(square)?;
+        read_suffixes(suffix)?;
+        return Ok(Shape::Foreign);
+    }
+    let at = pmn.find(['-', '+', '~', '=']).ok_or(PmnError::Malformed)?;
+    let (src, after) = pmn.split_at(at);
+    let rest = after.get(1..).ok_or(PmnError::Malformed)?;
+    spelled(src)?;
+    if after.starts_with('=') {
+        // An in-place mutation: `square=piece`.
+        Epin::parse(rest).map_err(|_| PmnError::Malformed)?;
+        return Ok(Shape::Foreign);
+    }
+    // A movement: `src(-|+|~)dst[=actor][/captured]`, the capture suffix
+    // being a capture's or a special move's — never that of `-`.
+    let (dst, suffixes) = rest.split_at(rest.find(['=', '/']).unwrap_or(rest.len()));
+    spelled(dst)?;
+    let (actor, captured) = read_suffixes(suffixes)?;
+    if captured.is_some() && after.starts_with('-') {
+        return Err(PmnError::Malformed);
+    }
+    Ok(Shape::Board { src, dst, actor })
+}
+
+/// A square as PMN writes one: a CELL coordinate, on the board or not.
+fn spelled(text: &str) -> Result<(), PmnError> {
+    if is_cell(text) {
+        Ok(())
+    } else {
+        Err(PmnError::Malformed)
+    }
+}
+
+/// Reads a drop `piece*dst`.
 ///
 /// The piece is named in the vocabulary of the variant of its **style**
 /// (*Kernel — Sanki* §I.4, condition 1): the mover's own for a bare token;
@@ -216,15 +300,8 @@ pub fn from_pmn(position: &Position, pmn: &str) -> Result<Move, PmnError> {
 /// players of one style the derivation marker selects nothing (§I.2): the
 /// token is the piece it spells, and whether the hand holds it so written is
 /// canonicity's ([`parse_canonical`]).
-fn read_drop(position: &Position, piece: &str, rest: &str) -> Result<Move, PmnError> {
-    if piece.is_empty() {
-        return Err(PmnError::DropWithoutPiece);
-    }
-    if rest.contains('=') {
-        // `piece*dst=actor`: a mutating drop, which no Sanki move is.
-        return Err(PmnError::UnsupportedForm);
-    }
-    let to = read_square(rest)?;
+fn read_drop(position: &Position, piece: &str, dst: &str) -> Result<Move, PmnError> {
+    let to = read_square(dst)?;
     let epin = Epin::parse(piece).map_err(|_| PmnError::Malformed)?;
     if !matches!(epin.state(), sashite_epin::State::Normal) || epin.is_terminal() {
         // A well-formed token that no hand holds.
@@ -239,22 +316,19 @@ fn read_drop(position: &Position, piece: &str, rest: &str) -> Result<Move, PmnEr
     Ok(Move::Drop { piece: name, to })
 }
 
-/// Reads a board move `src(-|+|~)dst[=actor][/captured]`.
-fn read_board(variant: Variant, pmn: &str) -> Result<Move, PmnError> {
-    let operator_at = pmn.find(['-', '+', '~']).ok_or(PmnError::Malformed)?;
-    let (src, after) = pmn.split_at(operator_at);
-    let mut rest = after.chars();
-    let _operator = rest.next().ok_or(PmnError::Malformed)?;
-    let rest = rest.as_str();
-    // The destination ends at `=` or `/`, whichever comes first.
-    let dst_end = rest.find(['=', '/']).unwrap_or(rest.len());
-    let (dst, suffixes) = rest.split_at(dst_end);
+/// Reads a movement, its parts already told apart by [`shape`].
+fn read_board(
+    variant: Variant,
+    src: &str,
+    dst: &str,
+    actor: Option<Epin>,
+) -> Result<Move, PmnError> {
     let from = read_square(src)?;
     let to = read_square(dst)?;
     if from == to {
-        return Err(PmnError::Malformed);
+        // Well-formed (PMN §10.2 holds it semantic), and no Ply content.
+        return Err(PmnError::Illegal(IllegalReason::IllegalDestination));
     }
-    let (actor, _captured) = read_suffixes(suffixes)?;
     let actor = match actor {
         None => None,
         // The promotion is named in the content; whether the move promotes at
@@ -316,71 +390,61 @@ fn cased_letter(epin: Epin) -> char {
     }
 }
 
-/// A CELL coordinate, on the 8×8 board.
+/// A square of the 8×8 board: `Malformed` for a text that is no CELL
+/// coordinate, `OffBoard` for a coordinate the board does not have — another
+/// square of the notation (`i9`), or a coordinate of another number of
+/// dimensions (`e`, `e4B`).
 fn read_square(text: &str) -> Result<Square, PmnError> {
-    let bytes = text.as_bytes();
-    let files = bytes.iter().take_while(|b| b.is_ascii_lowercase()).count();
-    let ranks = bytes
-        .iter()
-        .skip(files)
-        .take_while(|b| b.is_ascii_digit())
-        .count();
-    let layers = bytes
-        .iter()
-        .skip(files.saturating_add(ranks))
-        .take_while(|b| b.is_ascii_uppercase())
-        .count();
-    let well_formed = (1..=2).contains(&files)
-        && (1..=3).contains(&ranks)
-        && layers <= 2
-        && files.saturating_add(ranks).saturating_add(layers) == bytes.len()
-        && bytes.get(files) != Some(&b'0');
-    if !well_formed {
+    if !is_cell(text) {
         return Err(PmnError::Malformed);
     }
     Square::parse(text).map_err(|_| PmnError::OffBoard)
 }
 
+/// Whether `text` is a CELL coordinate (CELL §6): one or more dimensions —
+/// lowercase letters, then a positive integer, then uppercase letters, and
+/// round again.
+fn is_cell(text: &str) -> bool {
+    let mut rest = text.as_bytes();
+    let mut dimension = 0_u8;
+    if rest.is_empty() {
+        return false;
+    }
+    while !rest.is_empty() {
+        let run = rest
+            .iter()
+            .take_while(|byte| match dimension {
+                0 => byte.is_ascii_lowercase(),
+                1 => byte.is_ascii_digit(),
+                _ => byte.is_ascii_uppercase(),
+            })
+            .count();
+        if run == 0 || (dimension == 1 && rest.first() == Some(&b'0')) {
+            return false;
+        }
+        rest = rest.get(run..).unwrap_or_default();
+        dimension = match dimension {
+            0 => 1,
+            1 => 2,
+            _ => 0,
+        };
+    }
+    true
+}
+
 /// Whether `pmn` is well-formed for SEI, without a position: the checks that
-/// yield `invalid` — a string that is not a PMN move at all, a form that
-/// cannot be spelled on the board, a drop without its piece. Everything a
-/// position decides (`illegal`) is left to [`parse_canonical`]. SEI reports
-/// an `invalid` before an `unsupported` or an `illegal`, so a host or an
-/// engine runs this over every move first.
+/// yield `invalid` — a string PMN's grammar does not read (PMN §9.1, §10.1),
+/// a drop without its piece. Everything
+/// a position decides (`illegal`) is left to [`parse_canonical`], and so are
+/// the well-formed PMN forms no Sanki move takes. SEI reports an `invalid`
+/// before an `unsupported` or an `illegal`, so a host or an engine runs this
+/// over every move first; [`from_pmn`] reads a string the same way, and
+/// returns an `invalid` error exactly where this function does.
 ///
 /// # Errors
 /// [`PmnError::Malformed`] or [`PmnError::DropWithoutPiece`], and nothing else.
 pub fn well_formed(pmn: &str) -> Result<(), PmnError> {
-    if pmn == "..." || pmn.starts_with('+') || pmn.contains('.') {
-        return Ok(()); // well-formed PMN forms that no Sanki move takes: `illegal`, later
-    }
-    if let Some((piece, rest)) = pmn.split_once('*') {
-        if piece.is_empty() {
-            return Err(PmnError::DropWithoutPiece);
-        }
-        if rest.contains('=') {
-            return Ok(());
-        }
-        Epin::parse(piece).map_err(|_| PmnError::Malformed)?;
-        return read_square(rest).map(|_| ()).or_else(|e| match e {
-            PmnError::Malformed => Err(PmnError::Malformed),
-            _ => Ok(()),
-        });
-    }
-    let operator_at = pmn.find(['-', '+', '~']).ok_or(PmnError::Malformed)?;
-    let (src, after) = pmn.split_at(operator_at);
-    let rest = after.get(1..).ok_or(PmnError::Malformed)?;
-    let dst_end = rest.find(['=', '/']).unwrap_or(rest.len());
-    let (dst, suffixes) = rest.split_at(dst_end);
-    for square in [src, dst] {
-        if let Err(PmnError::Malformed) = read_square(square) {
-            return Err(PmnError::Malformed);
-        }
-    }
-    if src == dst {
-        return Err(PmnError::Malformed);
-    }
-    read_suffixes(suffixes).map(|_| ())
+    shape(pmn).map(|_| ())
 }
 
 /// Reads `pmn` as a legal move of `position` written in its canonical form —
@@ -680,6 +744,58 @@ mod tests {
         assert!(parse_canonical(&outside, "a4-a5").is_ok());
     }
 
+    /// Every string of up to five characters over the characters PMN is
+    /// written with: `from_pmn` reports an `invalid` error exactly where
+    /// `well_formed` refuses, with the same error — SEI's two classes cannot
+    /// drift apart between the two functions.
+    #[test]
+    fn from_pmn_and_well_formed_draw_one_line_between_invalid_and_illegal() {
+        const ALPHABET: [char; 13] = [
+            'e', 'i', '1', '9', 'F', 'q', '+', '-', '~', '=', '/', '*', '.',
+        ];
+        let positions = [
+            position("4k^3/8/8/8/8/8/8/4K^3 F/ J/w"),
+            position("4k^3/8/8/8/8/8/8/4K^3 / W/c"),
+        ];
+        let mut strings = vec![String::new()];
+        let mut from = 0;
+        for _ in 0..5 {
+            let upto = strings.len();
+            for at in from..upto {
+                for c in ALPHABET {
+                    let mut next = strings[at].clone();
+                    next.push(c);
+                    strings.push(next);
+                }
+            }
+            from = upto;
+        }
+        let (mut refused, mut read) = (0_u32, 0_u32);
+        for text in &strings {
+            let formed = well_formed(text);
+            assert!(
+                matches!(
+                    formed,
+                    Ok(()) | Err(PmnError::Malformed | PmnError::DropWithoutPiece)
+                ),
+                "{text}"
+            );
+            for p in &positions {
+                match (from_pmn(p, text), &formed) {
+                    (Err(error), Err(expected)) => assert_eq!(&error, expected, "{text}"),
+                    (Err(error), Ok(())) => assert!(!error.is_invalid(), "{text}: {error:?}"),
+                    (Ok(_), Ok(())) => read += 1,
+                    (Ok(_), Err(_)) => panic!("{text}: read, yet not well-formed"),
+                }
+            }
+            if formed.is_err() {
+                refused += 1;
+            }
+        }
+        assert_eq!(strings.len(), 402_234);
+        assert!(refused > 0 && read > 0);
+    }
+
     #[test]
     fn well_formed_is_the_position_free_half_of_from_pmn() {
         for ok in [
@@ -700,7 +816,7 @@ mod tests {
         }
         assert_eq!(well_formed("*e4"), Err(PmnError::DropWithoutPiece));
         for bad in [
-            "e1e2", "e1-e1", "e1-", "e1-e2=Q/", "", "e2-e4=", "-e4", "Q*",
+            "e1e2", "e1-", "e1-e2=Q/", "", "e2-e4=", "-e4", "Q*", "e01-e2", "E1-e2", "e1-1e",
         ] {
             assert_eq!(well_formed(bad), Err(PmnError::Malformed), "{bad}");
         }
@@ -712,13 +828,102 @@ mod tests {
         assert_eq!(from_pmn(&p, "*e4"), Err(PmnError::DropWithoutPiece));
         assert!(from_pmn(&p, "*e4").unwrap_err().is_invalid());
         assert_eq!(from_pmn(&p, "e1e2"), Err(PmnError::Malformed));
-        assert_eq!(from_pmn(&p, "e1-e1"), Err(PmnError::Malformed));
+        // A movement from a square to itself is PMN (§10.2 holds the matter
+        // semantic), and a square is any CELL coordinate: `illegal`, both.
+        assert_eq!(well_formed("e1-e1"), Ok(()));
+        assert_eq!(
+            from_pmn(&p, "e1-e1"),
+            Err(PmnError::Illegal(
+                crate::domain::outcome::IllegalReason::IllegalDestination
+            ))
+        );
+        assert!(matches!(
+            parse_canonical(&p, "e1-e1"),
+            Err(PmnError::Illegal(_))
+        ));
+        for off in [
+            "e-e2", "e1-e4B", "aaa1-e2", "e1-e1000", "e1A-e2", "e1Ab2-e2",
+        ] {
+            assert_eq!(well_formed(off), Ok(()), "{off}");
+            assert_eq!(from_pmn(&p, off), Err(PmnError::OffBoard), "{off}");
+        }
         assert_eq!(from_pmn(&p, "e1-"), Err(PmnError::Malformed));
         assert_eq!(from_pmn(&p, "e1-e2=Q/"), Err(PmnError::Malformed));
         assert_eq!(from_pmn(&p, "i9-i8"), Err(PmnError::OffBoard));
         assert_eq!(from_pmn(&p, "..."), Err(PmnError::UnsupportedForm));
         assert_eq!(from_pmn(&p, "+e2"), Err(PmnError::UnsupportedForm));
         assert_eq!(from_pmn(&p, "F.e4"), Err(PmnError::UnsupportedForm));
+        // The in-place mutation is a PMN form — `illegal`, not `invalid`.
+        assert_eq!(from_pmn(&p, "e1=G"), Err(PmnError::UnsupportedForm));
+        assert!(!from_pmn(&p, "e1=G").unwrap_err().is_invalid());
+        assert_eq!(from_pmn(&p, "i9=G"), Err(PmnError::UnsupportedForm));
+        for foreign in [
+            "+e2/f",
+            "F.e4=+F/f",
+            "e1=+G",
+            "e1=F'",
+            "F*e4=+F",
+            "+i9",
+            "F.i9",
+        ] {
+            assert_eq!(well_formed(foreign), Ok(()), "{foreign}");
+            assert_eq!(
+                from_pmn(&p, foreign),
+                Err(PmnError::UnsupportedForm),
+                "{foreign}"
+            );
+        }
+        // What PMN's grammar does not read is `invalid`, whatever it looks like.
+        for bad in [
+            "e1=",
+            "e1=?",
+            "=G",
+            "e1=G/f",
+            "+",
+            "+?",
+            "+e2=Q",
+            "+e2/",
+            "+e2/?",
+            "..",
+            "....",
+            "F.",
+            "F.?",
+            "?.e4",
+            "F.e4=",
+            "F.e4/",
+            "F*e4/f",
+            "F*e4=",
+            "F*e4=?",
+            "?*e4",
+            "F**e4",
+            "*",
+            ".",
+            "*?",
+            "*e4/f",
+            "e1-e2/f",
+            "e1-e2=Q/f",
+            "i9-i8=Q/",
+            "?*i9",
+            "e1--e2",
+            "e1+e2=Q=Q",
+            "e1+e2/f/f",
+        ] {
+            assert_eq!(well_formed(bad), Err(PmnError::Malformed), "{bad}");
+            assert_eq!(from_pmn(&p, bad), Err(PmnError::Malformed), "{bad}");
+        }
+        // A drop names its piece — both drops PMN has.
+        for nameless in ["*e4", ".e4", "*i9", "*e4=+F", ".e4/f"] {
+            assert_eq!(
+                well_formed(nameless),
+                Err(PmnError::DropWithoutPiece),
+                "{nameless}"
+            );
+            assert_eq!(
+                from_pmn(&p, nameless),
+                Err(PmnError::DropWithoutPiece),
+                "{nameless}"
+            );
+        }
         assert_eq!(from_pmn(&p, "+F*e4"), Err(PmnError::UnknownPiece));
         assert_eq!(from_pmn(&p, "F'*e4"), Err(PmnError::UnknownPiece));
         assert_eq!(from_pmn(&p, "Q*e4"), Err(PmnError::UnknownPiece));
