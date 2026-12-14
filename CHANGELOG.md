@@ -4,28 +4,48 @@ All notable changes to this crate are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.13.0] — 2026-12-14
 
-To be released as **0.13.0** — the number the crate bears since 14 December
-2026, so that the crates built on this engine name a version of it that
-`0.12.1`, the engine of `kernel/1`, does not satisfy.
+The engine of **`sashite.sanki.kernel/2`** (*Kernel — Sanki*, revisions of 14
+and 20 October, 10 and 13 December 2026): the ōgi of the shōgi array, the
+xiongqi of the King, the Cannon, the Horse and the river, and the pairing
+ōgi–xiongqi with its Prisoner. The engine **implements that kernel and says
+so** (`rules::KERNEL_ID`): its rules, its GGN tables and its parameters are
+those of the text, and its legality corpus is the shared one, that of
+`kernel/2` (version 4, 372 vectors).
 
-`sashite.sanki.kernel/2` (*Kernel — Sanki*, revisions of 14 and 20 October,
-10 and 13 December 2026), built one step at a time. Since step 5 the engine
-**implements that kernel and says so** (`rules::KERNEL_ID`): its rules, its
-GGN tables and its parameters are those of the text. Since step 6 its
-legality corpus is the shared one again, carried to `kernel/2` at the source.
-The crates of the module are built on this engine since 14 December (step
-7): the session crate (`sashite-sanki-session` 0.16.0) and the ABI crate
-(`sashite-sanki-kernel-wasm` 0.2.0), both unreleased. What remains before a
-module of `kernel/2` is published is the releases themselves, in that
-order, and the pinned build.
+**Breaking throughout**: the rules of ōgi and of xiongqi, the initial
+positions, the canonical FEEN, the tables, the parameters and parts of the
+public API change. `0.12.1` remains the engine of `kernel/1`, and the number
+is one that a crate built on `^0.12` does not accept.
+
+The release was built one step at a time, and the sections below keep that
+order, the latest first. Each describes the engine **as its step left it**:
+what an early step says is not yet done is done by a later one. The breaking
+changes of the rules and of the API are marked **Breaking** in the steps
+that made them, 1 to 5; step 7 changes the class of some `pmn` errors, and
+step 6 no line of `src/`.
+
+Built on this release: the session crate (`sashite-sanki-session` 0.16.0) and
+the ABI crate (`sashite-sanki-kernel-wasm` 0.2.0), released after it, in that
+order; the pinned build of the ABI crate then gives the module of `kernel/2`.
 
 ### Step 7 — what is built on the engine
 
-- The crate is numbered **0.13.0** (unreleased), so that the session crate
-  (0.16.0), the ABI crate (0.2.0) and the SEI engines name, by version and
-  by path, an engine the published `0.12.1` does not satisfy.
+- The crate is numbered **0.13.0**, so that the session crate (0.16.0), the
+  ABI crate (0.2.0) and the SEI engines name an engine the published
+  `0.12.1` does not satisfy.
+- The README names what it had not followed: the usage snippet asks for
+  `"0.13"` (it had read `"0.10"` since 0.11), the companion crate is
+  `sashite-sanki-session` (the arbiter crate it named was retired with the
+  arbiter, ADR-0033), and the kernel the crate implements is stated. The
+  façade's module documentation names the session crate too.
+- `Cargo.lock`: `serde_json` 1.0.151 → 1.0.157, and `serde`, `serde_core`
+  and `serde_derive` 1.0.229 → 1.0.230. `cargo deny check`, which this
+  repository's CI runs, refused the former for three RustSec advisories
+  (RUSTSEC-2026-0649, -0650 and -0659) and reported the latter as yanked.
+  The manifest's requirements are unchanged (`serde_json = "1"`): a crate
+  built on this engine resolves its own versions.
 - `pmn`'s documentation follows *SEI Rules Document — Sanki* as revised on
   14 December 2026 for `kernel/2`, which carries the rows this module had
   taken ahead of it — the ōgi promotions, the demoted captures, the

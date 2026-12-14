@@ -11,8 +11,8 @@
 //!
 //! These are pure functions over a [`Position`]; the per-session concerns
 //! (clocks, the move history that repetition and the move-limit depend on) live
-//! in [`crate::kernel`], and the adjudication layer in the companion
-//! `sashite-sanki-arbiter` crate. In particular,
+//! in [`crate::kernel`], and the session layer in the companion
+//! `sashite-sanki-session` crate. In particular,
 //! [`status`] reports only the **position-intrinsic** statuses — checkmate,
 //! stalemate, `nomove`, dead position (insufficient material), or ongoing.
 //! Repetition and the move-limit are history-dependent and therefore always
@@ -23,7 +23,7 @@
 //! included: [`validate`], [`apply`], and [`legal_moves`] reject/exclude a
 //! mating Fu drop ([`IllegalReason::Uchifuzume`]), and [`status`] classifies
 //! with the uchifuzume-aware legal set — exactly the legality the kernel (and
-//! therefore the arbiter) enforces. The composition happens here because the
+//! therefore the session kernel built on it) enforces. The composition happens here because the
 //! rule stacks the terminal layer (the opponent's legal-move search) on top of
 //! `legality`, a dependency the `legality` module itself cannot take.
 

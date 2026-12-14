@@ -8,9 +8,12 @@ Rules engine for the **Sanki** game suite — `chess`, `ogi`, and `xiongqi`, all
 played on an 8×8 board — built for [Sashité](https://sashite.com/). A pure rules
 engine with **no Nostr dependency**, published under the Apache-2.0 license.
 
-The adjudication layer (race resolution, verdict assembly over an abstract event
-model) lives in the companion crate
-[`sashite-sanki-arbiter`](https://github.com/sashite/sanki-arbiter.rs), which
+Since 0.13 the crate implements **`sashite.sanki.kernel/2`** and says so
+(`rules::KERNEL_ID`); 0.12 is the engine of `sashite.sanki.kernel/1`.
+
+The session layer (the verdict a session's public events yield at a given
+instant, over an abstract event model) lives in the companion crate
+[`sashite-sanki-session`](https://github.com/sashite/sanki-session.rs), which
 depends on this one.
 
 ## Architecture
@@ -57,7 +60,7 @@ The crate is layered, each layer building only on those below it:
 
 ```toml
 [dependencies]
-sashite-sanki-engine = "0.10"
+sashite-sanki-engine = "0.13"
 ```
 
 ```rust
@@ -186,13 +189,15 @@ its river — which no canonical position does — gives it no sideways step.
   `e1+d1/F`, `F*e4`), `pmn::parse_canonical` reads one back and refuses any
   other spelling of the same move.
 
-## Adjudication
+## Sessions
 
 This crate validates and applies moves and reports a position's intrinsic status.
-Session-level adjudication — ruling on a game from its public events (plies,
-attestations, adjudication requests), ranking termination causes by attestation
-time — is provided by the companion crate
-[`sashite-sanki-arbiter`](https://github.com/sashite/sanki-arbiter.rs).
+Reading a whole session from its public events, and computing the verdict the
+rule system yields at a given instant — and so whether a player's Conclusion
+terminates the session — is the work of the companion crate
+[`sashite-sanki-session`](https://github.com/sashite/sanki-session.rs), the
+session kernel. There is no arbiter: either player concludes, and every
+consumer recomputes.
 
 ## Built on
 
