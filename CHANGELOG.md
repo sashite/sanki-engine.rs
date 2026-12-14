@@ -9,10 +9,116 @@ crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 `sashite.sanki.kernel/2` (*Kernel — Sanki*, revisions of 14 and 20 October,
 10 and 13 December 2026), built one step at a time. Since step 5 the engine
 **implements that kernel and says so** (`rules::KERNEL_ID`): its rules, its
-GGN tables and its parameters are those of the text. It is not released yet:
-the corpus it vendors is its own, ahead of the shared one, which still pins
-`kernel/1`, the deployed module (step 6); and the session crate and the ABI
-crate are still built to the engine of `kernel/1` (step 7).
+GGN tables and its parameters are those of the text. Since step 6 its
+legality corpus is the shared one again, carried to `kernel/2` at the source.
+What remains before a module is built: the session crate and the ABI crate,
+still built to the engine of `kernel/1` (step 7).
+
+### Step 6 — the corpus
+
+The legality corpus (category A of the Sanki conformance vectors) is that of
+`sashite.sanki.kernel/2` **at the source** — `web-specs.md/nostr/conformance/`,
+where it replaces the corpus of `kernel/1` — and `tests/conformance/legality.json`
+is byte-identical to it again. No rule changes: no line of `src/` is touched.
+
+#### Changed
+
+- **`legality.json` is version 4: every admitted ply carries the irreversible
+  bit** (*Kernel — Sanki* §III.1 — "admitted with the next canonical FEEN and
+  the irreversible bit"), which `tests/conformance.rs` reads against
+  `engine::apply_ply`. A legal vector carries `result`, `status` and
+  `irreversible`, all three; a rejected one none of them; `note` is required.
+- **The corpus is computed from curated cases kept in the repository** —
+  `tests/conformance/legality.cases.json`: for each vector its input and the
+  designer's intent (`legal`; the `status` where it is the point of the
+  vector; the `reason` of every rejection). `tests/support/corpus.rs`
+  computes the vectors and fails on any disagreement between a case and the
+  engine; `examples/gen_vectors.rs` — rewritten: it curated additions to the
+  corpus of `kernel/1` and aborted on the first of them — writes the file
+  with it (`-- --check` compares), and
+  `the_vendored_corpus_is_what_its_cases_give` holds the vendored file to
+  its cases **byte for byte**. The cases of steps 2 to 4, which lived outside
+  the repository, are in it.
+- **A position of the corpus is canonical in its tokens and its five
+  markers.** The generator refuses a case whose position, given or resulting,
+  is not written canonically, shows a token the armies of the pairing do not
+  list (the whole token, as `movement::kind::Kind::of_piece` reads it: a
+  `+Q`, a `-N`, the Princess or the Tokin `T` of `kernel/1` are nothing), a
+  token in hand under a state marker (§I.6, A2′) or a side without its one
+  royal, does not bear the river marker, the royal markers, the double-step
+  marker, the castling rights and the en passant window as the
+  recompositions write them, is an illegal state (the side that has just
+  moved in check), or, between ōgi and xiongqi, does not hold the pairing's
+  conservation. It does not judge whether a position can be reached. Two
+  flags lift a refusal for a position shown on purpose: `illegal_state` (the
+  four `royal-markers` cases) and `stale_window` (one case). The 304 vectors
+  of step 4 passed the gate as they stood.
+- `examples/gen_scenarios.rs` is the scenario half of the former
+  `gen_vectors.rs` (category D candidates: repetition, the dead positions,
+  the move limit, the move cap), kept apart and unchanged but for one case:
+  the Tokin of `scenario.ogi-tokin-move-does-not-reset-the-counter` is
+  written `+F`. The nine other scenarios it computes are byte-identical to
+  those of the shared corpus. `examples/gen_xiongqi_vectors.rs`, whose cases
+  were those of the xiongqi of `kernel/1`, is removed.
+
+#### Added
+
+- **68 vectors** (372): what the corpus lacked once measured against the list
+  of §III.1. **Chess against chess** (36 — the pairing had 19): the double
+  step and its marker in both seats, the en passant window and its
+  look-ahead (opened, withheld from a pinned capturer, closed after one
+  ply), queenside and second-seat castling, the three castling refusals (out
+  of, through and into check), the rights lost by a King's move, by a Rook's
+  move and by a capture, a check that blocks them and a parry that restores
+  them, the promotions and their `actor` errors, pins, stalemate. **Chess
+  against ōgi** (26 — the pairing had 3), in both seatings: the two initial
+  positions, what each player holds of the other's pieces, the Fu that never
+  takes in passing, a drop that blocks a castling right, uchifuzume against a
+  chess King, the zone by the ōgi player's seat, mates, the drop that parries
+  one, the dead position of the pairing and the capture that keeps the game
+  alive. **Chess in the second seat against xiongqi** (6): its double step,
+  its window opened by a Soldier and closed, its castling, the face on its
+  transit. With these the three recompositions of chess are read by the
+  corpus where chess is the second player of a mixed pairing — the gap the
+  mutation control of step 5 had shown.
+- **Every vector was judged by a witness that is not this engine** before it
+  was carried to the source — legality, resulting position, status: the 55
+  chess-against-chess vectors by `python-chess`, the 153 mirror vectors by
+  the two generators written apart, the 164 mixed ones by the three
+  balancing engines (three positions no ply produces excepted, which the
+  engine of chess against xiongqi refuses to read: those were read by hand);
+  and the irreversible bit of the 241 admitted plies was read a second time
+  from the rule (§I.8) on the vectors' own tokens. The witnesses are not in
+  this repository.
+
+#### Notes
+
+- **The witnesses found no fault in the engine; the gate found the faults of
+  the cases.** Of the 68 cases as first written, nine showed a position the
+  gate refuses — a King left in check by a Rook on its file or a Queen on its
+  diagonal, a castling right written `-` where it is performable —, two
+  stated an intent the engine does not meet — a promotion that leaves a dead
+  position, a castling whose destination was the square the case had
+  occupied —, and one put in the ōgi hand against chess a piece no game puts
+  there, which the balancing engine refused to read. The same gate, turned
+  on the test step 5 added (`tests/canonical_order.rs`, A2 before A5), showed
+  its position to be an illegal state; it is corrected.
+- **Four vectors of step 4 showed an ōgi camp with two Rooks against
+  xiongqi** (`ogi-xiongqi-cannon-dropped-to-parry-a-check`,
+  `…-cannon-not-dropped-off-the-line-of-a-check`,
+  `…-check-parried-by-a-cannon-in-hand-is-no-mate`,
+  `…-check-with-no-cannon-in-hand-is-mate`): a camp no army presents — in a
+  mixed pairing the ōgi player's captures are Fu and Prisoners, never an
+  officer. The Rook that only held the g-file is a Lance; ply, status and
+  bit are unchanged. Found by reading the corpus against the arithmetic of
+  *Puzzle Specification — Sanki* §Static legality, which the gate does not
+  make; no other camp of the 613 positions exceeds its army.
+- **Categories D and F at the source** still carry ōgi and xiongqi positions
+  of `kernel/1`: eleven scenario vectors, whose chains the rules of
+  `kernel/2` reject — and whose founding positions the gate above, turned
+  on them, refuses, those eleven and no other —, and twelve puzzle vectors.
+  They are the session layer's and the puzzle validator's to recompute
+  (step 7); the README of the shared corpus lists them.
 
 ### Step 5 — the identifier, and the order of the recompositions
 

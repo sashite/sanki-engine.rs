@@ -262,7 +262,7 @@ fn the_two_precedences_are_necessary_on_positions_written_for_them() {
     // Recomposed before the royal markers, the right is written blocked
     // (`-R`) where the King may castle (`+R`).
     let mut tally = Tally::new();
-    let position = Position::parse("4r3/7k^/8/8/8/8/3N4/4-K^2-R / W/w").unwrap();
+    let position = Position::parse("4r3/k^7/8/8/8/8/3N4/4-K^2-R / W/w").unwrap();
     let parry = engine::legal_moves(&position)
         .into_iter()
         .find(|mv| {
