@@ -4,6 +4,46 @@ All notable changes to this crate are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.1] — 2026-12-15
+
+### Fixed
+
+- **A castling that names a piece is rejected** (*Kernel — Sanki* §I.4,
+  condition 2: `actor` is `null` on every board move that does not promote,
+  and a castling promotes no piece). `legality::resolve` settled a castling
+  without reading its actor, so `["e1","g1","queen"]` was resolved, validated
+  and applied as the castling `["e1","g1",null]`: a ply **admitted** that
+  `legal_moves` does not **list** — a second spelling of one move, in a
+  kernel that has one. An available castling under an actor is now
+  `IllegalPromotion`, the reason of every superfluous actor; one that is not
+  available stays `IllegalCastling`, the possibility being the first failing
+  condition. The defect is as old as the castling branch (it is in 0.10.2,
+  the engine of `sashite.sanki.kernel/1`'s module); no vector of the corpus
+  showed it, and no legal move was ever affected: `legal_moves`, the status
+  of a position and every position a listed ply produces are unchanged.
+
+  Found by holding `apply` to `legal_moves` on random candidate plies, in
+  the review of the puzzle validator, which had read a solver move's legality
+  off `apply`.
+
+### Added
+
+- **A ply is admitted exactly when it is listed** (`tests/admitted_is_listed.rs`).
+  `engine::validate` is held to `engine::legal_moves` on every position of
+  the legality cases and on random play in the nine seatings, over three
+  kinds of candidate: every listed move, every listed move under every
+  other actor, and random triples. Nothing made the two operations agree by
+  construction; this does by test. It fails on 0.13.0, on the corpus's own
+  castling position.
+- **Two legality vectors** (category A, still version 4, 374 vectors —
+  `legality.chess-castling-names-no-piece`,
+  `legality.chess-castling-does-not-name-its-rook`), judged by `python-chess`
+  like every chess-against-chess vector, and carried to
+  `web-specs.md/nostr/conformance/legality.json`, byte-identical.
+
+The module built from this engine differs from the one built from 0.13.0:
+its digest is another, and the ABI crate records it.
+
 ## [0.13.0] — 2026-12-14
 
 The engine of **`sashite.sanki.kernel/2`** (*Kernel — Sanki*, revisions of 14

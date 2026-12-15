@@ -88,12 +88,19 @@ fn resolve_board(
     // ordinary resolution, where no King reaches it. An ōgi or a xiongqi King
     // never castles: its two-file displacement is an ordinary, unreachable
     // destination.
+    //
+    // The possibility first, the actor second (*Kernel — Sanki* §I.4,
+    // conditions 1 and 2): a castling that is not available is
+    // `IllegalCastling` whatever it names, and one that is available names
+    // nothing — a castling promotes no piece, so `actor` MUST be `null`, as
+    // for every other board move that does not promote.
     if variant.castles()
         && mover.is_royal()
         && is_castle_target(side, from, to)
         && piece_at(to).is_none()
     {
         return match resolve_castling(side, variants, from, to, piece_at) {
+            Some(_) if actor.is_some() => Err(IllegalReason::IllegalPromotion),
             Some(castling) => Ok(Effect::Castle(castling)),
             None => Err(IllegalReason::IllegalCastling),
         };
@@ -350,6 +357,38 @@ mod tests {
         let p = pos("4k^3/8/8/8/8/8/8/4K^2R / W/w");
         assert_eq!(
             resolve(&p, &board_move("e1", "g1")),
+            Err(IllegalReason::IllegalCastling)
+        );
+    }
+
+    #[test]
+    fn castling_names_no_piece() {
+        // An available castling under an actor: the possibility holds, the
+        // actor rule does not (§I.4, condition 2) — on either wing, for
+        // either seat, whatever the name.
+        for (feen, from, to) in [
+            ("4k^3/8/8/8/8/8/8/4K^2+R / W/w", "e1", "g1"),
+            ("4k^3/8/8/8/8/8/8/+R3K^3 / W/w", "e1", "c1"),
+            ("4k^2+r/8/8/8/8/8/8/4K^3 / w/W", "e8", "g8"),
+            ("+r3k^3/8/8/8/8/8/8/4K^3 / w/W", "e8", "c8"),
+        ] {
+            let p = pos(feen);
+            assert!(resolve(&p, &board_move(from, to)).is_ok(), "{feen}");
+            for actor in ["king", "rook", "queen", "tokin"] {
+                let named = Move::parse(&format!(r#"["{from}","{to}","{actor}"]"#)).unwrap();
+                assert_eq!(
+                    resolve(&p, &named),
+                    Err(IllegalReason::IllegalPromotion),
+                    "{feen} {actor}"
+                );
+            }
+        }
+        // The first failing condition names the reason: a castling that is
+        // not available is refused as one, whatever it names.
+        let without_right = pos("4k^3/8/8/8/8/8/8/4K^2R / W/w");
+        let named = Move::parse(r#"["e1","g1","queen"]"#).unwrap();
+        assert_eq!(
+            resolve(&without_right, &named),
             Err(IllegalReason::IllegalCastling)
         );
     }

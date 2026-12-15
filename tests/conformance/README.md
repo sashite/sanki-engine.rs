@@ -9,7 +9,7 @@ change is made on both sides at once. The `selection.json`, `time.json` and
 
 ## Category A — `legality.json`
 
-Version 4, 372 vectors, the rules of `sashite.sanki.kernel/2`
+Version 4, 374 vectors, the rules of `sashite.sanki.kernel/2`
 (`rules::KERNEL_ID`). A vector is a position, a ply, and — for an admitted
 ply — the next canonical position, its status and the **irreversible bit**
 (*Kernel — Sanki* §III.1); a rejected ply carries `"legal": false` and nothing
